@@ -976,11 +976,24 @@ else
 		rm -rf "$NOC_LEGACY" 2>/dev/null && ok "NOC: legacy $NOC_LEGACY удалён" || warn "NOC: не удалось удалить $NOC_LEGACY — удали вручную"
 	fi
 
-	# S85entware-noc (dormant): переключить пути на менеджер, не создаём.
+	# S85entware-noc (dormant): переключить пути на менеджер, не создаём,
+	# НЕ удаляем (fallback NOC, если основной entware-server умрёт). НО:
+	# инстанс не должен занимать порт-хранитель 8086 общего lighttpd
+	# (koffe и соседи не стартуют после перезагрузки роутера): NOC живёт
+	# на :8087 (v1.16.124), порт 8087 валиден для check_port() — основной
+	# entware-server уже отвечает там, инстанс уходит в dormant; если
+	# основной умрёт — NOC поднимется на 8087, 8086 не трогаем.
+	# 1) дефолт PORT=8086 в самом скрипте (сработал бы при отсутствии jq
+	# или конфига) → 8087;
+	# 2) порт в /opt/web_entware/noc/server_config.json 8086 → 8087.
 	if [ -f /opt/etc/init.d/S85entware-noc ]; then
 		backup_file /opt/etc/init.d/S85entware-noc "S85entware-noc" 2>/dev/null || true
-		sed -i 's#/opt/entware-commander/cgi-bin/go#/opt/web_entware/cgi-bin/go#g; s#EWM_WEB_ROOT=/opt/entware-commander#EWM_WEB_ROOT=/opt/web_entware#g; s#EWM_GO_DIR=/opt/entware-commander/cgi-bin/go#EWM_GO_DIR=/opt/web_entware/cgi-bin/go#g; s#/opt/entware-commander/server_config.json#/opt/web_entware/noc/server_config.json#g' /opt/etc/init.d/S85entware-noc 2>/dev/null \
-			&& ok "NOC: S85entware-noc переключён на менеджер" || warn "NOC: не удалось обновить S85entware-noc"
+		sed -i 's#^PORT=8086$#PORT=8087#; s#/opt/entware-commander/cgi-bin/go#/opt/web_entware/cgi-bin/go#g; s#EWM_WEB_ROOT=/opt/entware-commander#EWM_WEB_ROOT=/opt/web_entware#g; s#EWM_GO_DIR=/opt/entware-commander/cgi-bin/go#EWM_GO_DIR=/opt/web_entware/cgi-bin/go#g; s#/opt/entware-commander/server_config.json#/opt/web_entware/noc/server_config.json#g' /opt/etc/init.d/S85entware-noc 2>/dev/null \
+			&& ok "NOC: S85entware-noc переключён на менеджер (fallback-порт 8087)" || warn "NOC: не удалось обновить S85entware-noc"
+	fi
+	if grep -q '"port"[[:space:]]*:[[:space:]]*8086' "$NOC_DST/server_config.json" 2>/dev/null; then
+		sed -i 's/"port"[[:space:]]*:[[:space:]]*8086/"port": 8087/' "$NOC_DST/server_config.json" 2>/dev/null \
+			&& ok "NOC: порт noc/server_config.json нормализован на 8087 (был 8086)" || warn "NOC: не удалось исправить порт в noc/server_config.json"
 	fi
 
 	# NOC — единый origin (без стороннего фронта в go-режиме):
