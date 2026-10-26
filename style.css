@@ -2956,3 +2956,11 @@ body.auth-ready .app-container { animation: rdpFadeIn 0.2s ease; }
     color: var(--text-secondary);
     white-space: nowrap;
 }
+/* Статистика за сутки (fix v1.16.148): «без потерь» / «потери N%» */
+.ping-day {
+    font-size: 0.8em;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    cursor: default;
+}
+.ping-day::before { content: '\00b7\00a0'; }

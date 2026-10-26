@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"entware-manager/internal/auth"
 	"entware-manager/internal/cgiutil"
 )
 
@@ -25,6 +26,17 @@ type pingTarget struct {
 	Ms   float64 `json:"ms"`
 	Ok   bool    `json:"ok"`
 }
+
+// pingStats — счётчик потери пинга за сутки (день сбрасывает счётчик ФМК).
+// Хранится в tmpfs (теряется на перезагрузке — это честно: «за сутки» = за uptime).
+type pingStats struct {
+	Date   string `json:"date"`   // YYYY-MM-DD
+	Total  int    `json:"total"`  // опросов (failed+ok)
+	Failed int    `json:"failed"` // опросов с промахом любого маяка
+}
+
+// pingStatsFile — счёт确定的 файл (РАЗДЕЛЯТЬ c PidFile dir). Temp+mv RULES п.10.
+var pingStatsFile = "/tmp/entware/pid/ping_stats.json"
 
 // pingHostRe — маркер допустимых хостов для exec (config — доверенный источник,
 // но валидация заставляет быть CTF-safe: буквы/цифры/точка/дефис/двоеточие).
@@ -96,18 +108,66 @@ func doPing(host string, timeout int, out *pingTarget) {
 	}
 }
 
+// readPingStats — чтение счётчика (отсутствие/битость = нулевой счётчик).
+func readPingStats() pingStats {
+	var s pingStats
+	data, err := os.ReadFile(pingStatsFile)
+	if err != nil {
+		return s
+	}
+	json.Unmarshal(data, &s)
+	return s
+}
+
+// bumpPingStats — атомарная запись счётчика (tmp+mv, RULES п.10):
+// смена дня → сброс; any-failed = +1 failed, всегда +1 total.
+func bumpPingStats(anyFailed bool) pingStats {
+	s := readPingStats()
+	today := time.Now().Format("2006-01-02")
+	if s.Date != today {
+		s = pingStats{Date: today}
+	}
+	s.Total++
+	if anyFailed {
+		s.Failed++
+	}
+	tmp := pingStatsFile + ".tmp"
+	if data, err := json.Marshal(s); err == nil {
+		if os.WriteFile(tmp, data, 0644) == nil {
+			os.Rename(tmp, pingStatsFile)
+		}
+	}
+	return s
+}
+
 // HandlePing — GET /entware-cgi/network_ping.cgi
 // Опрашивает маяки из .watchdog (ping_host + ping_host2 — второй опционален),
 // ТОЛЬКО пока жив демон network_watchdog (живость — по pid-файлу readPID/pidAlive):
 // служба остановлена → {"targets":[],"running":false}, пинг не форкается
 // (единая функция с индикатором в панели: нет демона — нет кружков).
 func HandlePing() {
-	if !cgiutil.IsGET() {
+	// POST — опрос + счётчик за сутки (RULES G3: запись = POST, Origin-гейт).
+	// GET — чистое чтение (без записи счётчика).
+	if !cgiutil.IsGET() && !cgiutil.IsPOST() {
 		cgiutil.NotAllowed()
 		return
 	}
+	isCount := cgiutil.IsPOST()
+	if isCount {
+		if auth.IsCrossSiteOrigin() {
+			cgiutil.WriteJSON(map[string]string{"status": "error", "message": auth.CrossSiteDeny})
+			return
+		}
+		cgiutil.ReadPOSTBody() // тело обязательно даже пустое (G3, иначе lighttpd 411)
+	}
 	if pid := readPID(); pid <= 0 || !pidAlive(pid) {
-		cgiutil.WriteJSON(map[string]interface{}{"targets": []pingTarget{}, "running": false, "ts": time.Now().Unix()})
+		resp := map[string]interface{}{"targets": []pingTarget{}, "running": false, "ts": time.Now().Unix()}
+		if isCount {
+			// не-опрос (демон остановлен) — в счётчик НЕ пишем; статистику отдаём
+			s := readPingStats()
+			resp["stats"] = map[string]interface{}{"total": s.Total, "failed": s.Failed}
+		}
+		cgiutil.WriteJSON(resp)
 		return
 	}
 	pingHost, pingHost2, timeout := "", "", 5
@@ -116,10 +176,22 @@ func HandlePing() {
 	var t1 pingTarget
 	doPing(pingHost, timeout, &t1)
 	targets = append(targets, t1)
+	anyFailed := !t1.Ok
 	if strings.TrimSpace(pingHost2) != "" && pingHost2 != "null" {
 		var t2 pingTarget
 		doPing(pingHost2, timeout, &t2)
 		targets = append(targets, t2)
+		if !t2.Ok {
+			anyFailed = true
+		}
 	}
-	cgiutil.WriteJSON(map[string]interface{}{"targets": targets, "running": true, "ts": time.Now().Unix()})
+	// anyFailed — «потеря» опроса: промах ЛЮБОГО маяка (панель уже рисует
+	// кружок по каждому маяку отдельно; счётчик — про долю неуспешных опросов).
+	resp := map[string]interface{}{"targets": targets, "running": true, "ts": time.Now().Unix(),
+		"ok": !anyFailed}
+	if isCount {
+		s := bumpPingStats(anyFailed)
+		resp["stats"] = map[string]interface{}{"total": s.Total, "failed": s.Failed}
+	}
+	cgiutil.WriteJSON(resp)
 }

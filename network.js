@@ -325,16 +325,19 @@ const NETWORK = {
         const poll = async () => {
             const row = document.getElementById('net-ping-row');
             if (!row) { this.clearPingTimer(); return; }   // страницу ушли
-            let targets = null;
+            let targets = null, stats = null;
             try {
-                const d = await apiGet('/network/ping.cgi');
+                // POST: опрос СvЧЁТЧИКОМ (суточная статистика потерь; GET — 
+                // read-only). Тело пустое — требования G3.
+                const d = await apiPost('/network/ping.cgi', '');
                 if (d && d.running === false) targets = [];   // демон остановлен → кружки исчезают
                 else if (d && Array.isArray(d.targets)) targets = d.targets;
+                if (d && d.stats && typeof d.stats.total === 'number') stats = d.stats;
             } catch(e) {
                 // сеть/сессия моргнула — сохраняем последнее состояние (не мигаем)
                 return;
             }
-            row.innerHTML = (targets || []).map(t => {
+            let html = (targets || []).map(t => {
                 const h = escapeHtml(t.host || '');
                 const ms = (t.ok && typeof t.ms === 'number' && t.ms >= 0)
                     ? escapeHtml((Math.round(t.ms * 10) / 10) + ' мс')
@@ -344,6 +347,14 @@ const NETWORK = {
                 return '<span class="ping-item" title="' + escapeHtml(tip) + '">' +
                        '<span class="' + cls + '"></span><span class="ping-ms">' + ms + '</span></span>';
             }).join('');
+            if (stats && stats.total > 0) {
+                const pct = Math.round((stats.failed / stats.total) * 1000) / 10;
+                const day = pct === 0 ? 'без потерь' : 'потери ' + pct + '%';
+                html += '<span class="ping-day" title="' + escapeHtml(
+                    'За сутки: опросов ' + stats.total + ', с промахом ' + stats.failed
+                ) + '">' + escapeHtml(day) + '</span>';
+            }
+            row.innerHTML = html;
         };
         poll();
         this._pingTimer = setInterval(poll, 10000);
