@@ -77,7 +77,7 @@ check_internet() {
     local ping_ok=0
     ping -c 1 -W "$PING_TIMEOUT" "$PING_HOST" >/dev/null 2>&1 || ping_ok=$?
     
-    local previous_internet=$(jq -r '.internet // true' "$STATE_FILE" 2>/dev/null)
+    local previous_internet=$(jq -r '.internet' "$STATE_FILE" 2>/dev/null)
     
     if [ $ping_ok -ne 0 ]; then
         if [ "$previous_internet" = "true" ]; then
