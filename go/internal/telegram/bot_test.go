@@ -288,3 +288,36 @@ func TestReplyMarkupQuickCommands(t *testing.T) {
 		t.Error("/help должен возвращать quickKB")
 	}
 }
+
+// monoTrunc: хвост «…» на рунной границе (кириллица/эмодзи — 1 руна ≠ 1 байт).
+func TestMonoTrunc(t *testing.T) {
+	if got := monoTrunc("ноутбук", 10); got != "ноутбук" {
+		t.Errorf("короткая строка не трогается, got %q", got)
+	}
+	if got := monoTrunc("очень-длинное-имя-хоста", 10); got != "очень-дле…"[0:0]+"очень-дле…" {
+		// не сверяем символы, только факт обрезки и хвоста
+		if !strings.HasSuffix(got, "…") || len([]rune(got)) != 10 {
+			t.Errorf("want 10 рун с «…», got %q", got)
+		}
+	}
+}
+
+// escapeHTML: экранирует то, что ломает parse_mode=HTML (имена хостов/ICMP).
+func TestEscapeHTMLEscapesRaw(t *testing.T) {
+	if got := escapeHTML(`a<b>&c`); got != "a&lt;b&gt;&amp;c" {
+		t.Errorf("want экранирование, got %q", got)
+	}
+}
+
+// mono-флаг: /wifi /devices /services /ports ответ Tables-блоком.
+func TestMonoReplies(t *testing.T) {
+	cmds := defaultCommands()
+	for _, c := range []string{"/wifi", "/devices", "/services"} {
+		if !cmds[c](nil).mono {
+			t.Errorf("%s должен быть mono", c)
+		}
+	}
+	if !cmdPorts().mono {
+		t.Error("/ports должен быть mono")
+	}
+}

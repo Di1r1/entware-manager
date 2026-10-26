@@ -3,6 +3,7 @@ package telegram
 
 import (
 	"fmt"
+	"html"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -73,6 +74,39 @@ func SendMessageMarkup(cfg Config, text, replyMarkupJSON string) bool {
 		return false
 	}
 	return code == http.StatusOK
+}
+
+// SendMessageHTML отправляет текст с parse_mode=HTML (моноширинные <pre>-
+// таблицы: выравнивание колонок в Telegram работает только моноширинно).
+// Текст обязан быть уже экранирован и обёрнут — функция не экранирует.
+// Токен не логируется.
+func SendMessageHTML(cfg Config, text, replyMarkupJSON string) bool {
+	if !cfg.Configured || cfg.ChatID == "" || text == "" {
+		return false
+	}
+	form := url.Values{}
+	form.Set("chat_id", cfg.ChatID)
+	form.Set("text", text)
+	form.Set("parse_mode", "HTML")
+	form.Set("disable_web_page_preview", "true")
+	if replyMarkupJSON != "" {
+		form.Set("reply_markup", replyMarkupJSON)
+	}
+	code, _, err := postTelegram(cfg, "sendMessage", form)
+	if err != nil {
+		logErr("sendMessageHTML: %s", err.Error())
+		return false
+	}
+	if code != http.StatusOK {
+		logErr("sendMessageHTML HTTP %d (bot token redacted)", code)
+		return false
+	}
+	return true
+}
+
+// escapeHTML — экранирование <>& для HTML-parse_mode (stdlib, без зависимостей).
+func escapeHTML(s string) string {
+	return html.EscapeString(s)
 }
 
 // AnswerCallbackQuery закрывает «часики» на нажатой inline-кнопке.

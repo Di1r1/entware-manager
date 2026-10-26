@@ -50,11 +50,17 @@ type tgUpdate struct {
 }
 
 // tgReply — ответ бота: текст и опциональные inline-кнопки [label, callbackData].
+// mono — отправить в моноширинном <pre>-блоке (parse_mode=HTML): выравнивание
+// колонок в Telegram работает только моноширинным шрифтом.
 type tgReply struct {
 	text    string
 	buttons [][2]string
 	quickKB bool // прикрепить постоянную клавиатуру быстрых команд
+	mono    bool // моноширинный блок (таблицы: /wifi /devices /services /ports)
 }
+
+// monoReply — ответ-таблица моноширинным блоком.
+func monoReply(text string) tgReply { return tgReply{text: text, mono: true} }
 
 // pendingAction — действие, ожидающее подтверждения через inline-кнопку.
 type pendingAction struct {
@@ -219,6 +225,11 @@ func BotRun() error {
 			if rep.text == "" && len(rep.buttons) == 0 && !rep.quickKB {
 				continue
 			}
+			if rep.mono {
+				// Моноширинная таблица: HTML-блок (новые строки <pre> сохраняет;
+				// экранируем имя/значения — хосты могут содержать <>&).
+				rep.text = "<pre>" + escapeHTML(rep.text) + "</pre>"
+			}
 			var kb string
 			if len(rep.buttons) > 0 {
 				kb = buildInlineKB(rep.buttons)
@@ -226,7 +237,13 @@ func BotRun() error {
 				kb = replyMarkupQuickCommands()
 			}
 			if kb != "" {
-				SendMessageMarkup(cfg, rep.text, kb)
+				if rep.mono {
+					SendMessageHTML(cfg, rep.text, kb)
+				} else {
+					SendMessageMarkup(cfg, rep.text, kb)
+				}
+			} else if rep.mono {
+				SendMessageHTML(cfg, rep.text, "")
 			} else {
 				SendMessage(cfg, rep.text)
 			}
@@ -441,7 +458,7 @@ func defaultCommands() map[string]func(args []string) tgReply {
 		"/status":   func([]string) tgReply { return tgReply{text: cmdStatus()} },
 		"/temp":     func([]string) tgReply { return tgReply{text: cmdTemp()} },
 		"/ip":       func([]string) tgReply { return tgReply{text: cmdIP()} },
-		"/services": func([]string) tgReply { return tgReply{text: cmdServices()} },
+		"/services": func([]string) tgReply { return monoReply(cmdServices()) },
 		"/smart":    func([]string) tgReply { return tgReply{text: cmdSmart()} },
 		"/log":      cmdLogCmd,
 		"/find":     cmdFind,
@@ -449,8 +466,8 @@ func defaultCommands() map[string]func(args []string) tgReply {
 		// Группа A — расширенная информация
 		"/top":     cmdTop,
 		"/ports":   func([]string) tgReply { return cmdPorts() },
-		"/devices": func([]string) tgReply { return tgReply{text: cmdDevices()} },
-		"/wifi":    func([]string) tgReply { return tgReply{text: cmdWifi()} },
+		"/devices": func([]string) tgReply { return monoReply(cmdDevices()) },
+		"/wifi":    func([]string) tgReply { return monoReply(cmdWifi()) },
 		"/updates": func([]string) tgReply { return tgReply{text: cmdUpdates()} },
 		"/cron":    func([]string) tgReply { return tgReply{text: cmdCron()} },
 		// Уровень 2 — управление (подтверждение inline-кнопкой для опасных).
@@ -807,6 +824,7 @@ func cmdServices() string {
 		return "Службы: pid-файлы не найдены"
 	}
 	var b strings.Builder
+	fmt.Fprintf(&b, "⚙️ Службы (%d):\n", len(matches))
 	for _, m := range matches {
 		name := strings.TrimSuffix(filepath.Base(m), ".pid")
 		pid := strings.TrimSpace(readLine(m))
@@ -816,7 +834,7 @@ func cmdServices() string {
 				state = "🟢 работает (PID " + pid + ")"
 			}
 		}
-		b.WriteString(fmt.Sprintf("%s — %s\n", name, state))
+		fmt.Fprintf(&b, "%-22s %s\n", monoTrunc(name, 22), state)
 	}
 	return b.String()
 }
@@ -1308,12 +1326,13 @@ func cmdDevices() string {
 	})
 	var b strings.Builder
 	fmt.Fprintf(&b, "📱 Устройства в сети (%d):\n", len(online))
+	fmt.Fprintf(&b, "%-24s %-15s %s\n", "УСТРОЙСТВО", "IP", "")
 	for _, h := range online {
 		mark := ""
 		if isWiFiClient(h) {
 			mark = " 📶"
 		}
-		fmt.Fprintf(&b, "  %s%s — %s\n", cleanHostDisplay(h), mark, h.IP)
+		fmt.Fprintf(&b, "%-24s %-15s%s\n", monoTrunc(cleanHostDisplay(h), 24), h.IP, mark)
 	}
 	return b.String()
 }
@@ -1332,7 +1351,18 @@ func ipToNum(ip string) int64 {
 	return n
 }
 
+// monoTrunc — обрезка строки до n безопасно (по рунам, хвост «…»).
+func monoTrunc(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n-1]) + "…"
+}
+
 // cmdWifi — клиенты Wi-Fi: SSID, уровень сигнала (RSSI), стандарт и скорость.
+// Вывод колонками для моноширинного <pre>-блока (tgReply.mono) — иначе
+// Telegram пропорциональным шрифтом съезжает.
 func cmdWifi() string {
 	hosts := fetchRCIHosts()
 	var wifi []rciHost
@@ -1350,18 +1380,19 @@ func cmdWifi() string {
 	sort.Slice(wifi, func(i, j int) bool { return wifi[i].RSSI > wifi[j].RSSI })
 	var b strings.Builder
 	fmt.Fprintf(&b, "📶 Клиенты Wi-Fi (%d), сильнейший сигнал первым:\n", len(wifi))
+	fmt.Fprintf(&b, "%-24s %-15s %8s %-6s %s\n", "УСТРОЙСТВО", "IP", "СИГНАЛ", "СЕТЬ", "СКОРОСТЬ")
 	for _, h := range wifi {
-		line := fmt.Sprintf("  %s — %s", cleanHostDisplay(h), h.IP)
+		line := fmt.Sprintf("%-24s %-15s", monoTrunc(cleanHostDisplay(h), 24), h.IP)
 		if h.RSSI != 0 {
-			line += fmt.Sprintf(", сигнал %d dBm", h.RSSI)
+			line += fmt.Sprintf(" %4d dBm", h.RSSI)
 		}
 		if h.Mode != "" {
-			line += ", " + h.Mode
+			line += fmt.Sprintf(" %-6s", monoTrunc(h.Mode, 6))
 		}
 		if h.TXRate > 0 {
-			line += fmt.Sprintf(", %d Мбит/с", h.TXRate)
+			line += fmt.Sprintf(" %d Мбит/с", h.TXRate)
 		}
-		b.WriteString(line + "\n")
+		b.WriteString(strings.TrimRight(line, " ") + "\n")
 	}
 	return b.String()
 }
@@ -1537,7 +1568,7 @@ func cmdPorts() tgReply {
 		return tgReply{text: "Слушающие порты не найдены"}
 	}
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf("🔌 Слушающие порты (%d):\n", len(entries)))
+	fmt.Fprintf(&b, "🔌 Слушающие порты (%d):\n", len(entries))
 	for _, e := range entries {
 		note := knownPortNames[e.port]
 		label := fmt.Sprintf(":%d", e.port)
@@ -1545,7 +1576,7 @@ func cmdPorts() tgReply {
 			label += " (" + note + ")"
 		}
 		addrs := strings.Join(e.addrs, ", ")
-		b.WriteString(fmt.Sprintf("  %s ← %s\n", label, addrs))
+		b.WriteString(fmt.Sprintf("%-34s ← %s\n", monoTrunc(label, 34), addrs))
 	}
-	return tgReply{text: b.String()}
+	return monoReply(b.String())
 }
