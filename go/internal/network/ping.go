@@ -97,11 +97,17 @@ func doPing(host string, timeout int, out *pingTarget) {
 }
 
 // HandlePing — GET /entware-cgi/network_ping.cgi
-// Опрашивает маяки из .watchdog (ping_host + ping_host2 — второй опционален).
-// Ответ: {"targets":[{"host":"8.8.4.4","ms":12.3,"ok":true},...]}.
+// Опрашивает маяки из .watchdog (ping_host + ping_host2 — второй опционален),
+// ТОЛЬКО пока жив демон network_watchdog (живость — по pid-файлу readPID/pidAlive):
+// служба остановлена → {"targets":[],"running":false}, пинг не форкается
+// (единая функция с индикатором в панели: нет демона — нет кружков).
 func HandlePing() {
 	if !cgiutil.IsGET() {
 		cgiutil.NotAllowed()
+		return
+	}
+	if pid := readPID(); pid <= 0 || !pidAlive(pid) {
+		cgiutil.WriteJSON(map[string]interface{}{"targets": []pingTarget{}, "running": false, "ts": time.Now().Unix()})
 		return
 	}
 	pingHost, pingHost2, timeout := "", "", 5
@@ -115,5 +121,5 @@ func HandlePing() {
 		doPing(pingHost2, timeout, &t2)
 		targets = append(targets, t2)
 	}
-	cgiutil.WriteJSON(map[string]interface{}{"targets": targets, "ts": time.Now().Unix()})
+	cgiutil.WriteJSON(map[string]interface{}{"targets": targets, "running": true, "ts": time.Now().Unix()})
 }

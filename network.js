@@ -325,17 +325,16 @@ const NETWORK = {
         const poll = async () => {
             const row = document.getElementById('net-ping-row');
             if (!row) { this.clearPingTimer(); return; }   // страницу ушли
-            let targets = [];
+            let targets = null;
             try {
                 const d = await apiGet('/network/ping.cgi');
-                if (d && Array.isArray(d.targets)) targets = d.targets;
+                if (d && d.running === false) targets = [];   // демон остановлен → кружки исчезают
+                else if (d && Array.isArray(d.targets)) targets = d.targets;
             } catch(e) {
-                // тихо: покажем потухшие кружки по конфигу
-                const w = (this.config && this.config.watchdog) || {};
-                targets = [{ host: w.ping_host || '8.8.8.8', ms: -1, ok: false }];
-                if (w.ping_host2) targets.push({ host: w.ping_host2, ms: -1, ok: false });
+                // сеть/сессия моргнула — сохраняем последнее состояние (не мигаем)
+                return;
             }
-            row.innerHTML = targets.map(t => {
+            row.innerHTML = (targets || []).map(t => {
                 const h = escapeHtml(t.host || '');
                 const ms = (t.ok && typeof t.ms === 'number' && t.ms >= 0)
                     ? escapeHtml((Math.round(t.ms * 10) / 10) + ' мс')
