@@ -1,7 +1,6 @@
 package stats
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"entware-manager/internal/cgiutil"
 	"fmt"
@@ -141,11 +140,6 @@ func checkFilemgrAuth(password string) bool {
 	// enabled=true, но пароль не задан ни в виде hash, ни plain — панель
 	// настраивали, доступа без пароля быть не должно.
 	return false
-}
-
-func sha256Hex(s string) string {
-	h := sha256.Sum256([]byte(s))
-	return fmt.Sprintf("%x", h)
 }
 
 func logDeleteAction(level, msg string) {

@@ -1,7 +1,6 @@
 package stats
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -70,7 +69,7 @@ func TestCheckFilemgrAuth(t *testing.T) {
 
 	t.Run("enabled true correct hash allow", func(t *testing.T) {
 		dir := t.TempDir()
-		writeCfg(t, dir, fmt.Sprintf(`{"enabled":true,"password_hash":%q}`, sha256Hex("secret")))
+		writeCfg(t, dir, `{"enabled":true,"password_hash":"2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a25fe97bf527a25b"}`) // sha256("secret")
 		if !checkFilemgrAuth("secret") {
 			t.Error("expected allow: correct hash")
 		}
