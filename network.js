@@ -36,7 +36,7 @@ const NETWORK = {
                         <span class="toggle-slider"></span>
                         <span>Автозапуск при загрузке</span>
                     </label>
-                    <span id="net-ping-row" style="display: inline-flex; align-items: center; gap: 10px;"></span>
+                    <span id="net-ping-row" style="display: inline-flex; align-items: center; gap: 10px; vertical-align: middle;"></span>
                     <label class="service-watch-toggle" title="Скрыть неизвестные интерфейсы" style="margin-left:auto;">
                         <input type="checkbox" id="hide-unknown-ifaces" style="display: none;">
                         <span class="toggle-slider"></span>

@@ -2928,12 +2928,14 @@ body.auth-ready .app-container { animation: rdpFadeIn 0.2s ease; }
 .ping-item {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 7px;
     cursor: default;
+    vertical-align: middle;
+    line-height: 1;
 }
 .ping-dot {
-    width: 10px;
-    height: 10px;
+    width: 14px;
+    height: 14px;
     border-radius: 50%;
     background: var(--btn-success);
     box-shadow: 0 0 0 1px var(--accent-soft);
@@ -2946,11 +2948,11 @@ body.auth-ready .app-container { animation: rdpFadeIn 0.2s ease; }
     animation: none;
 }
 @keyframes pingPulse {
-    0%, 100% { box-shadow: 0 0 0 1px var(--accent-soft), 0 0 6px calc(var(--btn-success) * 0.5); }
-    50%      { box-shadow: 0 0 0 1px var(--accent-soft), 0 0 10px var(--btn-success); }
+    0%, 100% { box-shadow: 0 0 0 1px var(--accent-soft), 0 0 8px calc(var(--btn-success) * 0.5); }
+    50%      { box-shadow: 0 0 0 1px var(--accent-soft), 0 0 14px var(--btn-success); }
 }
 .ping-ms {
-    font-size: 0.72em;
+    font-size: 0.95em;
     color: var(--text-secondary);
     white-space: nowrap;
 }
