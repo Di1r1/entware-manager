@@ -1227,44 +1227,6 @@ func parseListenPorts() []portEntry {
 	return out
 }
 
-// portScope — классификация доступности порта по адресам.
-// "ext" — все интерфейсы, "local" — только loopback, "lan" — прочее.
-// portScope — определяет самую широкую область доступности порта.
-// Приоритет: ext > lan > local (порт доступен настолько, насколько позволяет
-// самый открытый биндинг).
-func portScope(addrs []string) string {
-	if len(addrs) == 0 {
-		return "local"
-	}
-	hasPublic, hasPrivate := false, false
-	allLoop := true
-	for _, a := range addrs {
-		ip := net.ParseIP(a)
-		if ip == nil {
-			continue
-		}
-		if ip.IsLoopback() {
-			continue // loopback не влияет на классификацию
-		}
-		allLoop = false
-		if ip.IsPrivate() {
-			hasPrivate = true
-		} else {
-			hasPublic = true
-		}
-	}
-	if hasPublic {
-		return "ext"
-	}
-	if hasPrivate {
-		return "lan"
-	}
-	if allLoop {
-		return "local"
-	}
-	return "lan" // fallback для нераспознанных
-}
-
 // rciHost — устройство домашней сети из RCI Keenetic.
 type rciHost struct {
 	MAC       string `json:"mac"`
