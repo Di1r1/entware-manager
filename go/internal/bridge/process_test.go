@@ -29,7 +29,7 @@ func mkProc(t *testing.T, pid int, comm, stat string, argv0 string) {
 	}
 }
 
-// mkProcStatm — резидентная память процесса (в страницах) для тестов ProcessDetails.
+// mkProcStatm — резидентная память процесса (в страницах) для тестов ProcessStats.
 func mkProcStatm(t *testing.T, pid, pages int) {
 	t.Helper()
 	path := filepath.Join(procRoot, strconv.Itoa(pid), "statm")
@@ -270,47 +270,6 @@ func TestListProcesses(t *testing.T) {
 		if _, ok := got[bad]; ok {
 			t.Errorf("%s не должен попадать в список (ядро-тред/зомби)", bad)
 		}
-	}
-}
-
-// ProcessDetails: PID-список и память по каждому имени манифеста;
-// имена без процесса пропускаются.
-func TestProcessDetails(t *testing.T) {
-	withProcRoot(t, t.TempDir())
-	mkProc(t, 700, "xray", `700 (xray) S 1`, "/opt/bin/xray")
-	mkProc(t, 701, "xray", `701 (xray) S 1`, "/opt/bin/xray")
-	mkProcStatm(t, 700, 256) // 256 страниц × 4096 = 1 МБ
-	mkProcStatm(t, 701, 128)
-	rows := ProcessDetails([]string{"xray", "net-takogo"})
-	if len(rows) != 1 {
-		t.Fatalf("want 1 row (несуществующее имя пропускается), got %v", rows)
-	}
-	r := rows[0]
-	if r.Label != "xray" {
-		t.Errorf("label = %q", r.Label)
-	}
-	if !strings.Contains(r.Value, "2 проц.") || !strings.Contains(r.Value, "PID 700, 701") {
-		t.Errorf("value = %q, want PID-список и число процессов", r.Value)
-	}
-	if !strings.Contains(r.Value, "1.5 МБ") {
-		t.Errorf("value = %q, want суммарную память 1.5 МБ", r.Value)
-	}
-}
-
-// Обрезка длинного PID-списка до 5 с хвостом «…+N».
-func TestProcessDetailsPidCap(t *testing.T) {
-	withProcRoot(t, t.TempDir())
-	for i := 0; i < 7; i++ {
-		pid := 800 + i
-		mkProc(t, pid, "worker", strconv.Itoa(pid)+" (worker) S 1", "/opt/bin/worker")
-	}
-	rows := ProcessDetails([]string{"worker"})
-	if len(rows) != 1 {
-		t.Fatalf("want 1 row, got %v", rows)
-	}
-	v := rows[0].Value
-	if !strings.Contains(v, "7 проц.") || !strings.Contains(v, "…+2") {
-		t.Errorf("value = %q, want «7 проц.» и «…+2»", v)
 	}
 }
 

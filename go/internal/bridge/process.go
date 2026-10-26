@@ -13,7 +13,6 @@
 package bridge
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -243,42 +242,6 @@ func procRSSkb(pid int) int64 {
 		return 0
 	}
 	return pages * int64(os.Getpagesize()) / 1024
-}
-
-// ProcessDetails — строки карточки для process-модуля: по каждому имени
-// из манифеста — живые PID (до 5) и суммарная память. Имена без процесса
-// пропускаются (их отсутствие видно по статусу «не установлен»).
-func ProcessDetails(names []string) []CardRow {
-	snap := snapshotProcs()
-	var rows []CardRow
-	for _, name := range names {
-		if name == "" {
-			continue
-		}
-		pids := matchProcs(snap, []string{name})
-		if len(pids) == 0 {
-			continue
-		}
-		memKB := int64(0)
-		for _, pid := range pids {
-			memKB += procRSSkb(pid)
-		}
-		shown := pids
-		more := ""
-		if len(shown) > 5 {
-			shown = shown[:5]
-			more = fmt.Sprintf(" …+%d", len(pids)-5)
-		}
-		pidStrs := make([]string, len(shown))
-		for i, pid := range shown {
-			pidStrs[i] = strconv.Itoa(pid)
-		}
-		value := fmt.Sprintf("%d проц. · PID %s%s · %s",
-			len(pids), strings.Join(pidStrs, ", "), more,
-			humanBytesServer(float64(memKB*1024)))
-		rows = append(rows, CardRow{Label: name, Value: value})
-	}
-	return rows
 }
 
 // ListProcesses — живые процессы роутера, агрегированные по имени

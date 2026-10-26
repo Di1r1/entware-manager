@@ -111,9 +111,8 @@ func BuildCard(dir, id string) (*CardData, error) {
 	}
 
 	// process-модуль: живые числа (PID/аптайм/CPU/память) клиент берёт из
-	// card.Procs и рисует сам (плитки + живой блок) — ProcessDetails больше
-	// не дублируется в card.Rows (это был второй источник «PID · память»,
-	// пересекающийся с карточкой; см. renderBridgeCardsOnStats).
+	// card.Procs и рисует сам (плитки + живой блок); дубль «PID · память»
+	// в card.Rows не пишется (см. renderBridgeCardsOnStats).
 	if len(m.Process) > 0 {
 		card.Procs = ProcessStats(m.Process)
 	}
