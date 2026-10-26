@@ -196,11 +196,6 @@ var portHints = map[int]string{
 	22000: "Syncthing (синхронизация)",
 }
 
-// PortLabel — короткая подпись известного порта ("", если не в базе).
-func PortLabel(port int) string {
-	return portHints[port]
-}
-
 // PortLabelsDict — копия всей базы подписей для предзаполнения в UI
 // (отдаётся в bridge_discover и bridge_probe один раз; карта возвращается
 // копией, чтобы вызывающий не мог мутировать исходник).
