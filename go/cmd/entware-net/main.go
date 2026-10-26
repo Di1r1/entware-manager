@@ -34,6 +34,8 @@ func main() {
 		network.HandleEvents()
 	case "network_config":
 		network.HandleConfig()
+	case "network_ping":
+		network.HandlePing()
 	case "network_action":
 		network.HandleAction()
 	default:

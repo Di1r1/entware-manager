@@ -305,6 +305,16 @@ lighttpd — до этого режим был описан одной стро�
 - Фикс: в `up()` `style.width` сбрасывается в пустую строку (авто возвращается); для суженых карточек (`card-fixedw`) ширина восстанавливается из `cardWLoad()`, как при загрузке.
 - Кэш-баст `noc-console.js?v=72→73`. Классика не тронута.
 
+## 1.16.147 (2026-10-26)
+
+### Индикаторы пинга в строке демона вкладки «Сеть» (панель)
+
+- **В строке демона** (кнопки запуск/стоп/перезапуск + «Автозапуск») появились живые индикаторы: по **зелёному мерцающему кружку** на каждый маяк (сколько маяков в конфиге watchdog — столько кружков; `ping_host2` опционально) + время пинга в мс рядом. **Адрес не занимает строку** — виден в tooltip при наведении на кружок. Потеря/ошибка — потухший (серо-прозрачный) кружок и «—».
+- **Новый GET-эндпоинт `network_ping.cgi`** (go-режим `entware-net`, GET-only, авторизация стандартным гейтом): читает из `network_config.json` `.watchdog.ping_host/ping_host2/ping_timeout`, пингует каждый маяк `-c 1 -W <timeout>`, парсит BusyBox-ответ (`time=… ms`; фолбэк iputils `rtt min/avg=…`), валидирует хосты `^[a-zA-Z0-9.\-:]{1,64}$`, отвечает `{"targets":[{host,ms,ok}],"ts":…}`. Согласован в ТРЁХ маппингах (`go.cgi`, `flatDispatch`, `build-deploy.sh`).
+- **Маяк-конфиг**: в `network_config.json` добавлен `.watchdog.ping_host2 = "1.1.1.1"` (ответ API отдаёт оба: `8.8.4.4` + `1.1.1.1`).
+- **Фронтенд**: `network.js` — рендер кружков по числу targets, опрос раз в 10 с (`apiGet('/network/ping.cgi')`), tooltip с адресом через `escapeHtml`, авто-выключение таймера при уходе со страницы; `style.css` — `.ping-dot`/`.ping-ms`/`@keyframes pingPulse` только на CSS-переменных темы (светлая/тёмная корректны). `node --check` OK.
+- **Сборка/деплой**: `entware-net` и `entware-server` пересобраны arm64 (`-trimpath -buildvcs=false -buildid=`) + `upx -9`; залиты через `ssh cat >`; выкачаны `network.js/style.css/index.html/entware.js` (md5 remote=deploy). рестарт `S80entware-server`: `curl /entware-cgi/network_ping.cgi` → **200 + оба маяка** (24.3/7.7 мс). Проверки HTTP 200: `/entware-manager/network.js?v=20`, `style.css?v=75`, `?v=242`; маркеры `net-ping-row`/`ping-dot` найдены. Backups: `/tmp/entware_backup_cgi/entware-net.bak_pingfeat`, `entware-server.bak_pingfeat`, `network_config.json.bak_pingfeat`.
+
 ## 1.16.146 (2026-10-26)
 
 ### Стартовая строка watchdog: оба маяка

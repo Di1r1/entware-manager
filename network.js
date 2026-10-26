@@ -13,6 +13,7 @@ const NETWORK = {
         this.attachEvents();
         this.enableTableSorting();
         this.loadConfig();
+        this.initPingIndicators();
     },
 
     renderHTML() {
@@ -35,6 +36,7 @@ const NETWORK = {
                         <span class="toggle-slider"></span>
                         <span>Автозапуск при загрузке</span>
                     </label>
+                    <span id="net-ping-row" style="display: inline-flex; align-items: center; gap: 10px;"></span>
                     <label class="service-watch-toggle" title="Скрыть неизвестные интерфейсы" style="margin-left:auto;">
                         <input type="checkbox" id="hide-unknown-ifaces" style="display: none;">
                         <span class="toggle-slider"></span>
@@ -313,6 +315,43 @@ const NETWORK = {
         } catch(e) {
             console.error(e);
         }
+    },
+
+    // Индикаторы пинга в строке демона: кружок + время по каждому маяку
+    // (число кружков = числу маяков из конфига; хост — только в tooltip).
+    // fix v1.16.147 /palev
+    initPingIndicators() {
+        this.clearPingTimer();
+        const poll = async () => {
+            const row = document.getElementById('net-ping-row');
+            if (!row) { this.clearPingTimer(); return; }   // страницу ушли
+            let targets = [];
+            try {
+                const d = await apiGet('/network/ping.cgi');
+                if (d && Array.isArray(d.targets)) targets = d.targets;
+            } catch(e) {
+                // тихо: покажем потухшие кружки по конфигу
+                const w = (this.config && this.config.watchdog) || {};
+                targets = [{ host: w.ping_host || '8.8.8.8', ms: -1, ok: false }];
+                if (w.ping_host2) targets.push({ host: w.ping_host2, ms: -1, ok: false });
+            }
+            row.innerHTML = targets.map(t => {
+                const h = escapeHtml(t.host || '');
+                const ms = (t.ok && typeof t.ms === 'number' && t.ms >= 0)
+                    ? escapeHtml((Math.round(t.ms * 10) / 10) + ' мс')
+                    : '—';
+                const cls = t.ok ? 'ping-dot' : 'ping-dot down';
+                const tip = t.ok ? h + ' — ' + ms : h + ' — нет ответа';
+                return '<span class="ping-item" title="' + escapeHtml(tip) + '">' +
+                       '<span class="' + cls + '"></span><span class="ping-ms">' + ms + '</span></span>';
+            }).join('');
+        };
+        poll();
+        this._pingTimer = setInterval(poll, 10000);
+    },
+
+    clearPingTimer() {
+        if (this._pingTimer) { clearInterval(this._pingTimer); this._pingTimer = null; }
     },
 
     async saveAutostart(checked) {

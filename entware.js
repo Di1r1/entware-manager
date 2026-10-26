@@ -4489,7 +4489,7 @@ function loadNetworkTab() {
         return;
     }
     const script = document.createElement('script');
-    script.src = '/entware-manager/network.js?v=19';
+    script.src = '/entware-manager/network.js?v=20';
     script.onload = () => {
         if (typeof initNetworkTab === 'function') initNetworkTab();
         else document.getElementById('content').innerHTML = '<p class="error">Ошибка загрузки модуля сети</p>';

@@ -2923,3 +2923,34 @@ body.auth-ready .app-container { animation: rdpFadeIn 0.2s ease; }
     font-size: 0.75rem;
     font-weight: 600;
 }
+
+/* Индикаторы пинга в строке демона Сети (fix v1.16.147) */
+.ping-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: default;
+}
+.ping-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--btn-success);
+    box-shadow: 0 0 0 1px var(--accent-soft);
+    flex-shrink: 0;
+    animation: pingPulse 1.8s ease-in-out infinite;
+}
+.ping-dot.down {
+    background: var(--text-secondary);
+    opacity: 0.45;
+    animation: none;
+}
+@keyframes pingPulse {
+    0%, 100% { box-shadow: 0 0 0 1px var(--accent-soft), 0 0 6px calc(var(--btn-success) * 0.5); }
+    50%      { box-shadow: 0 0 0 1px var(--accent-soft), 0 0 10px var(--btn-success); }
+}
+.ping-ms {
+    font-size: 0.72em;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}

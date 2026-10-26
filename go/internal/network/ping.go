@@ -1,0 +1,119 @@
+// Copyright (c) 2026 Di1r1 — https://github.com/Di1r1/entware-manager
+package network
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"entware-manager/internal/cgiutil"
+)
+
+// pingTimeRe — строки вида «time=12.8 ms» из вывода busybox ping.
+var pingTimeRe = regexp.MustCompile(`time=([0-9.]+) ms`)
+
+// pingRttRe — iputils-фолбэк: «rtt min/avg/max/mdev = 0.027/0.027/0.027/0.000».
+var pingRttRe = regexp.MustCompile(`rtt [^=]+= ([0-9.]+)/([0-9.]+)`)
+
+// pingTarget — результат одного замера по маяку.
+type pingTarget struct {
+	Host string  `json:"host"`
+	Ms   float64 `json:"ms"`
+	Ok   bool    `json:"ok"`
+}
+
+// pingHostRe — маркер допустимых хостов для exec (config — доверенный источник,
+// но валидация заставляет быть CTF-safe: буквы/цифры/точка/дефис/двоеточие).
+var pingHostRe = regexp.MustCompile(`^[a-zA-Z0-9.\-:]{1,64}$`)
+
+// readWatchdogPing — чтение маяков и таймаута из .watchdog конфига
+// (fallback: дефолтActionPerformed defaultConfig или пусто).
+func readWatchdogPing(host1, host2 *string, timeout *int) {
+	*host1, *host2, *timeout = "8.8.8.8", "", 5
+	src := ConfigFile
+	if v := os.Getenv("EWM_NET_CONFIG"); v != "" {
+		src = v // тестовая точка входа (локальные проверки; на роутере не задан)
+	}
+	data, err := os.ReadFile(src)
+	if err != nil || !json.Valid(data) {
+		return
+	}
+	var cfg map[string]interface{}
+	if json.Unmarshal(data, &cfg) != nil {
+		return
+	}
+	if wd, ok := cfg["watchdog"].(map[string]interface{}); ok {
+		if v, ok := wd["ping_host"].(string); ok && v != "" {
+			*host1 = v
+		}
+		if v, ok := wd["ping_host2"].(string); ok {
+			*host2 = v
+		}
+	}
+	if v, ok := cfg["ping_host2"].(string); ok && *host2 == "" {
+		// legacy-плоский ключ (как в migrateFlatWatchdog)
+		*host2 = v
+	}
+	if wd, ok := cfg["watchdog"].(map[string]interface{}); ok && wd["ping_timeout"] != nil {
+		if f, ok := wd["ping_timeout"].(float64); ok && f >= 1 && f <= 10 {
+			*timeout = int(f)
+		}
+	}
+}
+
+// doPing — один ping c1 -W<sec>; ms точность до 0.1.
+func doPing(host string, timeout int, out *pingTarget) {
+	out.Host = host
+	out.Ms = -1
+	out.Ok = false
+	if host == "" || timeout <= 0 || timeout > 10 || !pingHostRe.MatchString(host) {
+		return
+	}
+	res, err := exec.Command("ping", "-c", "1", "-W", strconv.Itoa(timeout), host).Output()
+	if err != nil {
+		return
+	}
+	if m := pingTimeRe.FindSubmatch(res); m != nil {
+		if v, perr := strconv.ParseFloat(string(m[1]), 64); perr == nil {
+			out.Ms = v
+			out.Ok = true
+		}
+	}
+	if out.Ok {
+		return
+	}
+	// Фолбэк для «обычного» ping (iputils): rtt min/avg/max/mdev = a/b/c/… —
+	// выходим средним (это среда восстановления; на роутере нет).
+	if m := pingRttRe.FindSubmatch(res); m != nil {
+		if v, perr := strconv.ParseFloat(string(m[1]), 64); perr == nil {
+			out.Ms = v
+			out.Ok = true
+		}
+	}
+}
+
+// HandlePing — GET /entware-cgi/network_ping.cgi
+// Опрашивает маяки из .watchdog (ping_host + ping_host2 — второй опционален).
+// Ответ: {"targets":[{"host":"8.8.4.4","ms":12.3,"ok":true},...]}.
+func HandlePing() {
+	if !cgiutil.IsGET() {
+		cgiutil.NotAllowed()
+		return
+	}
+	pingHost, pingHost2, timeout := "", "", 5
+	readWatchdogPing(&pingHost, &pingHost2, &timeout)
+	targets := make([]pingTarget, 0, 2)
+	var t1 pingTarget
+	doPing(pingHost, timeout, &t1)
+	targets = append(targets, t1)
+	if strings.TrimSpace(pingHost2) != "" && pingHost2 != "null" {
+		var t2 pingTarget
+		doPing(pingHost2, timeout, &t2)
+		targets = append(targets, t2)
+	}
+	cgiutil.WriteJSON(map[string]interface{}{"targets": targets, "ts": time.Now().Unix()})
+}
