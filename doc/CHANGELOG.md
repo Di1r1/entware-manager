@@ -305,6 +305,19 @@ lighttpd — до этого режим был описан одной стро�
 - Фикс: в `up()` `style.width` сбрасывается в пустую строку (авто возвращается); для суженых карточек (`card-fixedw`) ширина восстанавливается из `cardWLoad()`, как при загрузке.
 - Кэш-баст `noc-console.js?v=72→73`. Классика не тронута.
 
+## 1.16.149 (2026-10-26)
+
+### Чистка мёртвого кода: 3 удалённые функции-зомби (−145 строк)
+
+Метод: два независимых детектора (`staticcheck U1000` + `deadcode` RTA от `./cmd/...`) → ручное подтверждение (`grep -w` по всему репо) → «жизнь» по `git log -S` → удаление по одному с проверкой после каждой партии.
+
+- **`portScope`** (`telegram/bot.go`) — классификация доступности портов; сирота с **v1.13.2**, тестов не имела (c4e4e33).
+- **`PortLabel`** (`bridge/ports.go`) — точечная подпись порта, заменена целиковой базой `PortLabelsDict()` в **v1.16.18**. `TestPortLabel` снят; `TestPortLabelsDictIsCopy` переписан на окно в исходник через `portHints[22]` напрямую (c2ea47e).
+- **`ProcessDetails`** (`bridge/process.go`) — строки «PID · память» карточек process-модулей; сознательно списана в **v1.16.24** (клиент рисует из `card.Procs`). Тесты `TestProcessDetails`/`TestProcessDetailsPidCap` сняты с функцией; хелпер `mkProcStatm` оставлен (жив в `TestProcessStats`); комментарий `card.go` переписан без ссылки на удалённое; осиротевший импорт `fmt` убран (993f350).
+- **Каскад проверен**: `matchProcs`/`procRSSkb`/`snapshotProcs` живы в cardstate/discover/watch/ProcessStats.
+- **НЕ тронуты** (живы в тестах): `SetBaseDir`, `sha256Hex` — судьба отдельным решением владельца.
+- **Деплой**: entware-telegram (md5 4ac064284d3e…, перезапущен через `telegram_gateway.sh restart`), entware-bridge (после партии 2 → 754d7e4938…, после партии 3 → 872586af6aa9…; atomic temp+mv, бэкапы `/tmp/entware_backup_cgi/*.bak_deadcode`). Живо: `port_labels` отдаёт полную базу, `bridge_status/bridge_processes/bridge_card` → 200. `make ci` PASS 21/FAIL 0.
+
 ## 1.16.148 (2026-10-26)
 
 ### Статистика потерь пинга за сутки рядом с индикаторами
