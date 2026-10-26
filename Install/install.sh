@@ -551,28 +551,29 @@ else
 	ok "mod_deflate не установлен — сжатие статики пропущено"
 fi
 
-# Корень сервера: meta-refresh на панель (для Keenetic Remote/KeenDNS,
-# которые публикуют корневой URL и отдают 403 на пустой document-root).
+# Корень сервера: JS-переезд на entware-server:8087 (сохраняет путь и query).
+# Раньше тут был meta-refresh на /entware-manager/ — при открытой пусти на :8086
+# он попадал на lighttpd-версию панели, где /rdp/ и /ws 404 (fix: v1.16.144).
 DOC_ROOT=$(grep -o "var.server_root = \"[^\"]*\"" "$LIGHTTPD_CONF" 2>/dev/null | cut -d'"' -f2)
 if [ -z "$DOC_ROOT" ]; then
 	DOC_ROOT="/opt/share/www"
 fi
 mkdir -p "$DOC_ROOT" 2>/dev/null
-if [ ! -f "$DOC_ROOT/index.html" ] || ! grep -q "/entware-manager/" "$DOC_ROOT/index.html" 2>/dev/null; then
+if [ ! -f "$DOC_ROOT/index.html" ] || ! grep -q ':8087' "$DOC_ROOT/index.html" 2>/dev/null; then
 	cat > "$DOC_ROOT/index.html" <<'INDEXEOF'
 <!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="refresh" content="0; url=/entware-manager/">
 <title>Entware Manager</title>
+<script>location.replace(location.protocol+"//"+location.hostname+":8087"+location.pathname+location.search);</script>
 </head>
 <body>
-<p>Перенаправление... <a href="/entware-manager/">Открыть Entware Manager</a></p>
+<p>Панель переехала на порт 8087, открываю…</p>
 </body>
 </html>
 INDEXEOF
-	ok "корень $DOC_ROOT/index.html → редирект на панель"
+	ok "корень $DOC_ROOT/index.html → переезд на :8087"
 fi
 
 # CGI-диспетчер исполняется через локальный блок в 90-entware-manager.conf

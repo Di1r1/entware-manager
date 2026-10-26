@@ -19,6 +19,9 @@ WIFI_STATE_FILE="/tmp/entware-noc/pid/network_watchdog_wifi.json"
 RCI_BASE="http://127.0.0.1:79"
 LOG_FILE="/tmp/entware-noc/logs/network_events.log"
 
+# Второй пинг-маяк (multi-target: отказ = ОБА маяка промахнулись)
+PING_HOST2="1.1.1.1"
+
 load_config() {
     if [ -f "$CONFIG_FILE" ] && command -v jq >/dev/null 2>&1; then
         i=0
@@ -28,14 +31,16 @@ load_config() {
                 1) INTERVAL=$_v ;;
                 2) PING_HOST=$_v ;;
                 3) PING_TIMEOUT=$_v ;;
+                4) PING_HOST2=$_v ;;
             esac
         done << EOF
-$(jq -r '.watchdog.interval // 30, .watchdog.ping_host // "8.8.8.8", .watchdog.ping_timeout // 5, .autostart // false' "$CONFIG_FILE")
+$(jq -r '.watchdog.interval // 30, .watchdog.ping_host // "8.8.8.8", .watchdog.ping_timeout // 5, .watchdog.ping_host2 // "1.1.1.1", .autostart // false' "$CONFIG_FILE")
 EOF
     else
         INTERVAL=30
         PING_HOST="8.8.8.8"
         PING_TIMEOUT=5
+        PING_HOST2="1.1.1.1"
     fi
     
     [ -z "$INTERVAL" ] && INTERVAL=30
@@ -78,7 +83,15 @@ check_interfaces() {
 check_internet() {
     local ping_ok=0
     ping -c 1 -W "$PING_TIMEOUT" "$PING_HOST" >/dev/null 2>&1 || ping_ok=$?
-    
+
+    # Multi-target (fix v1.16.145, разовые WAN-флапы): отказ считаем только
+    # если промахнулись ОБА маяка. Один промах — не отказ.
+    if [ $ping_ok -ne 0 ] && [ -n "$PING_HOST2" ]; then
+        local ping_ok2=0
+        ping -c 1 -W "$PING_TIMEOUT" "$PING_HOST2" >/dev/null 2>&1 || ping_ok2=$?
+        ping_ok=$ping_ok2
+    fi
+
     local previous_internet=$(jq -r '.internet' "$STATE_FILE" 2>/dev/null)
     
     if [ $ping_ok -ne 0 ]; then
