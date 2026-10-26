@@ -181,7 +181,7 @@ daemon_loop() {
     
     mkdir -p "$(dirname "$STATE_FILE")" "$(dirname "$LOG_FILE")" 2>/dev/null
     
-    log_message "INFO" "[network] watchdog started (interval=${INTERVAL}s, ping=$PING_HOST)"
+    log_message "INFO" "[network] watchdog started (interval=${INTERVAL}s, ping=$PING_HOST + $PING_HOST2)" # fix v1.16.145: показывать оба маяка
     
     trap 'log_message "INFO" "[network] watchdog stopped (pid=$$)"; rm -f "$PID_FILE"; exit 0' TERM
     trap 'load_config; log_message "INFO" "[network] watchdog config_reloaded (interval=$INTERVAL)"' HUP

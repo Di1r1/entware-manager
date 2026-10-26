@@ -124,7 +124,7 @@ daemon_loop() {
     
     mkdir -p "$(dirname "$STATE_FILE")" "$(dirname "$LOG_FILE")" 2>/dev/null
     
-    log_message "INFO" "[network] watchdog started (interval=${INTERVAL}s, ping=$PING_HOST)"
+    log_message "INFO" "[network] watchdog started (interval=${INTERVAL}s, ping=$PING_HOST + $PING_HOST2)" # fix v1.16.145: показывать оба маяка
     
     # log current WAN IP on start
     local wan_ip=$(ip route get 8.8.8.8 2>/dev/null | awk '/dev/ {for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}')
