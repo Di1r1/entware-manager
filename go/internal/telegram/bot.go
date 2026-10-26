@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
@@ -26,6 +27,7 @@ import (
 	"time"
 
 	"entware-manager/internal/backup"
+	"entware-manager/internal/bridge"
 	"entware-manager/internal/services"
 )
 
@@ -468,6 +470,9 @@ func defaultCommands() map[string]func(args []string) tgReply {
 		"/ports":   func([]string) tgReply { return cmdPorts() },
 		"/devices": func([]string) tgReply { return monoReply(cmdDevices()) },
 		"/wifi":    func([]string) tgReply { return monoReply(cmdWifi()) },
+		"/ping":    func([]string) tgReply { return monoReply(cmdPing()) },
+		"/tmpfs":   func([]string) tgReply { return monoReply(cmdTmpfs()) },
+		"/modules": func([]string) tgReply { return monoReply(cmdModules()) },
 		"/updates": func([]string) tgReply { return tgReply{text: cmdUpdates()} },
 		"/cron":    func([]string) tgReply { return tgReply{text: cmdCron()} },
 		// Уровень 2 — управление (подтверждение inline-кнопкой для опасных).
@@ -478,6 +483,173 @@ func defaultCommands() map[string]func(args []string) tgReply {
 		"/reboot":  cmdReboot,
 		"/tgproxy": func([]string) tgReply { return tgReply{text: cmdTgProxy()} },
 	}
+}
+
+// pingStatsView — счётчик суточной статистики пинга (пишет entware-net).
+type pingStatsView struct {
+	Date   string `json:"date"`
+	Total  int    `json:"total"`
+	Failed int    `json:"failed"`
+}
+
+// watchdogConfView — то, что нужно из network_config.json (watchdog-раздел).
+type watchdogConfView struct {
+	Watchdog struct {
+		PingHost  string `json:"ping_host"`
+		PingHost2 string `json:"ping_host2"`
+	} `json:"watchdog"`
+}
+
+// wdStateView — state network_watchdog (пишет сеть при каждом цикле).
+type wdStateView struct {
+	Running bool   `json:"running"`
+	PID     string `json:"pid"`
+	Uptime  string `json:"uptime"`
+}
+
+// cmdPing — состояние пинг-службы: маяки, демон, потери за сутки.
+// Только чтение (счётчик наполняет демон network_watchdog, данные live).
+func cmdPing() string {
+	var b strings.Builder
+	b.WriteString("ПИНГ ИНТЕРНЕТА\n")
+
+	var cfg watchdogConfView
+	if data, err := os.ReadFile("/opt/web_entware/network_config.json"); err == nil {
+		_ = json.Unmarshal(data, &cfg)
+	}
+	hosts := cfg.Watchdog.PingHost
+	if h2 := strings.TrimSpace(cfg.Watchdog.PingHost2); h2 != "" && h2 != "null" {
+		hosts = hosts + ", " + h2
+	}
+	fmt.Fprintf(&b, "Маяки:  %s\n", strings.TrimSpace(hosts))
+
+	var st wdStateView
+	if data, err := os.ReadFile("/tmp/entware/pid/network_watchdog_state.json"); err == nil {
+		_ = json.Unmarshal(data, &st)
+	}
+	if st.Running {
+		fmt.Fprintf(&b, "Демон:  работает (PID %s, аптайм %s)\n", st.PID, st.Uptime)
+	} else {
+		b.WriteString("Демон:  остановлен\n")
+	}
+
+	var ps pingStatsView
+	if data, err := os.ReadFile("/tmp/entware/pid/ping_stats.json"); err != nil {
+		b.WriteString("Сутки:  статистика ещё не набрана\n")
+	} else {
+		_ = json.Unmarshal(data, &ps)
+		pct := 0.0
+		if ps.Total > 0 {
+			pct = float64(ps.Failed) * 100 / float64(ps.Total)
+		}
+		fmt.Fprintf(&b, "Сутки (%s):\n  опросов:    %d\n  с промахом: %d\n  потери:     %.1f %%\n",
+			ps.Date, ps.Total, ps.Failed, pct)
+	}
+	return b.String()
+}
+
+// cmdTmpfs — заполнение RAM-диска (/tmp) и топ каталогов в нём.
+// Размеры — shallow-сумма по каждому верхнему элементу (walk с капом).
+func cmdTmpfs() string {
+	var b strings.Builder
+	b.WriteString("ПАМЯТЬ (/tmp)\n")
+	if out, err := exec.Command("df", "-k", "/tmp").Output(); err == nil {
+		if lines := strings.Split(strings.TrimSpace(string(out)), "\n"); len(lines) >= 2 {
+			f := strings.Fields(lines[len(lines)-1])
+			if len(f) >= 5 {
+				// df -k: размеры в КБ
+				fmt.Fprintf(&b, "Занято: %s из %s (%s свободно, %s)\n",
+					humanKB(f[2]), humanKB(f[1]), humanKB(f[3]), f[4])
+			}
+		}
+	}
+
+	type ent struct {
+		name  string
+		bytes int64
+	}
+	var ents []ent
+	if items, err := os.ReadDir("/tmp"); err == nil {
+		for _, it := range items {
+			var n int64
+			if it.Type().IsDir() {
+				filepath.WalkDir(filepath.Join("/tmp", it.Name()), func(_ string, d fs.DirEntry, err error) error {
+					if err != nil || d.IsDir() {
+						return nil // сами каталоги не считаем — только файлы
+					}
+					if info, e := d.Info(); e == nil {
+						n += info.Size()
+					}
+					return nil
+				})
+			} else if info, e := it.Info(); e == nil {
+				n = info.Size()
+			}
+			ents = append(ents, ent{name: it.Name(), bytes: n})
+		}
+		sort.Slice(ents, func(i, j int) bool { return ents[i].bytes > ents[j].bytes })
+		if len(ents) > 8 {
+			ents = ents[:8]
+		}
+		b.WriteString("\nТоп объектов:\n")
+		for _, e := range ents {
+			fmt.Fprintf(&b, "%-24s %8s\n", monoTrunc(e.name, 22), humanKB(fmt.Sprintf("%d", (e.bytes+1023)/1024)))
+		}
+	} else {
+		b.WriteString("Каталог /tmp недоступен\n")
+	}
+	return b.String()
+}
+
+// humanKB — КБ в читаемый вид (без decimal-хлопоты: 1024).
+func humanKB(kb string) string {
+	n, _ := strconv.ParseInt(strings.TrimSpace(kb), 10, 64)
+	switch {
+	case n >= 1024*1024:
+		return fmt.Sprintf("%.1f ГБ", float64(n)/1024/1024)
+	case n >= 1024:
+		return fmt.Sprintf("%.1f МБ", float64(n)/1024)
+	default:
+		return fmt.Sprintf("%d КБ", n)
+	}
+}
+
+// moduleStateMark — человекочитаемое состояние модуля моста.
+func moduleStateMark(s string) string {
+	switch s {
+	case "running":
+		return "🟢 работает"
+	case "auth_required":
+		return "🟡 нет авторизации"
+	case "absent":
+		return "⚪ не установлен"
+	case "disabled":
+		return "⛔ отключено"
+	default:
+		return s
+	}
+}
+
+// cmdModules — статусы модулей моста (то же, что карточки панели «Модули»).
+func cmdModules() string {
+	mods := bridge.Discover("/opt/web_entware/bridge")
+	if len(mods) == 0 {
+		return "Пользовательских модулей нет (мост пуст)"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "МОДУЛИ (%d)\n\n", len(mods))
+	for _, m := range mods {
+		kind := "каталог"
+		if m.HasManifest {
+			kind = "свой"
+		}
+		line := fmt.Sprintf("%-22s %-18s %s", monoTrunc(m.Name, 20), moduleStateMark(m.State), kind)
+		if m.Detail != "" {
+			line += " · " + monoTrunc(m.Detail, 24)
+		}
+		b.WriteString(line + "\n")
+	}
+	return b.String()
 }
 
 func cmdHelp() string {
@@ -495,6 +667,9 @@ func cmdHelp() string {
 		"/ports — слушающие порты\n" +
 		"/devices — устройства в сети\n" +
 		"/wifi — клиенты Wi-Fi\n" +
+		"/ping — пинг интернета и потери за сутки\n" +
+		"/tmpfs — заполнение памяти (/tmp)\n" +
+		"/modules — модули (мост сервисов)\n" +
 		"/updates — доступные обновления пакетов\n" +
 		"/cron — содержимое crontab\n" +
 		"⚙️ Управление (с подтверждением):\n" +

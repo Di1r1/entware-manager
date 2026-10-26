@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -319,5 +320,63 @@ func TestMonoReplies(t *testing.T) {
 	}
 	if !cmdPorts().mono {
 		t.Error("/ports должен быть mono")
+	}
+}
+
+// humanKB: КБ → читаемый вид. fix v1.16.154
+func TestHumanKB(t *testing.T) {
+	cases := map[string]string{
+		"3":       "3 КБ",
+		"2048":    "2.0 МБ",
+		"2560":    "2.5 МБ",
+		"3145728": "3.0 ГБ",
+		"":        "0 КБ",
+	}
+	for in, want := range cases {
+		if got := humanKB(in); got != want {
+			t.Errorf("humanKB(%q)=%q, хотим %q", in, got, want)
+		}
+	}
+}
+
+// cmdPing без файлов-источников → честные заглушки, не паника. fix v1.16.154
+func TestCmdPingNoStats(t *testing.T) {
+	out := cmdPing()
+	for _, want := range []string{"ПИНГ", "Демон", "Сутки:", "статистика ещё не набрана"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("cmdPing(): нет %q в %q", want, out)
+		}
+	}
+}
+
+// cmdPing со счётчиком → проценты посчитаны. fix v1.16.154
+func TestCmdPingWithStats(t *testing.T) {
+	path := "/tmp/entware/pid/ping_stats.json"
+	if mk := os.MkdirAll("/tmp/entware/pid", 0755); mk != nil {
+		t.Skip("/tmp/entware/pid недоступен")
+	}
+	defer os.Remove(path)
+	data := []byte(`{"date":"2026-10-27","total":1000,"failed":3}`)
+	if w := os.WriteFile(path, data, 0644); w != nil {
+		t.Skip("не удалось написать счётчик")
+	}
+	out := cmdPing()
+	if !strings.Contains(out, "опросов:    1000") || !strings.Contains(out, "потери:     0.3") {
+		t.Errorf("cmdPing(): неожиданный вывод: %q", out)
+	}
+}
+
+// cmdModules на хосте без моста → не паника, честное сообщение. fix v1.16.154
+func TestCmdModulesFallback(t *testing.T) {
+	_ = cmdModules() // нет паники — достаточно
+}
+
+// cmdTmpfs на пустом /tmp → шапка и раздел топа. fix v1.16.154
+func TestCmdTmpfsShape(t *testing.T) {
+	out := cmdTmpfs()
+	for _, want := range []string{"ПАМЯТЬ", "Занято:"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("cmdTmpfs(): нет %q", want)
+		}
 	}
 }

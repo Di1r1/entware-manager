@@ -305,6 +305,18 @@ lighttpd — до этого режим был описан одной стро�
 - Фикс: в `up()` `style.width` сбрасывается в пустую строку (авто возвращается); для суженых карточек (`card-fixedw`) ширина восстанавливается из `cardWLoad()`, как при загрузке.
 - Кэш-баст `noc-console.js?v=72→73`. Классика не тронута.
 
+## 1.16.154 (2026-10-27)
+
+### Три новые команды бота: /ping, /tmpfs, /modules
+
+- **/ping** — состояние проверки интернета: маяки из конфига (8.8.4.4 + 1.1.1.1), живость демона network_watchdog (PID/аптайм из state-файла), суточная статистика потерь из `/tmp/entware/pid/ping_stats.json` (опросов/с промахом/потери %). Read-only: счётчик не пишет, данные те же, что показывают индикаторы панели.
+- **/tmpfs** — заполнение RAM-диска `/tmp` (df -k, разбор КБ) + топ-8 объектов по размеру (каталоги — сумма файлов shallow-walk). Helper `humanKB` (КБ/МБ/ГБ).
+- **/modules** — список модулей моста со статусами через `bridge.Discover("/opt/web_entware/bridge")`: 🟢 работает / 🟡 нет авторизации / ⚪ не установлен / ⛔ отключено, пометка «свой»/«каталог» (HasManifest), detail. Эквивалент карточек вкладки «Модули».
+- Все три — mono-таблицы (monoReply → `<pre>` + parse_mode=HTML, механика v1.16.153). Зарегистрированы в `defaultCommands` + `cmdHelp`.
+- Импорты: `internal/bridge` в bot.go (Discover/ServiceState); `io/fs` для WalkDir-замыкания.
+- Тесты: TestHumanKB, TestCmdPingNoStats/WithStats (фикс-файл счётчика в /tmp-путях тест-машины, сносится defer), TestCmdModulesFallback, TestCmdTmpfsShape. make ci PASS 21 / FAIL 0.
+- Деплой: entware-telegram arm64 UPX 2.0 MB, md5 8d4bb1a5e1af6f4656844cfd1e62b90c remote==local; бэкап `entware-telegram.bak_cmd_extra`; шлюзовый restart → bot started (chat=241544715), exe не «(deleted)».
+
 ## 1.16.153 (2026-10-27)
 
 ### Ровные таблицы в командах бота
