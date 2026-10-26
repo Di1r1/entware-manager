@@ -322,7 +322,7 @@ func getLatestVersion() (string, error) {
 
 	var rel ghRelease
 	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
-		return "", fmt.Errorf("Ошибка парсинга ответа: %w", err)
+		return "", fmt.Errorf("ошибка парсинга ответа: %w", err)
 	}
 
 	return strings.TrimPrefix(rel.TagName, "v"), nil

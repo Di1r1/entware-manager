@@ -80,10 +80,7 @@ func pidAlive(pid int) bool {
 	for _, line := range strings.Split(string(data), "\n") {
 		if strings.HasPrefix(line, "State:") {
 			state := strings.TrimSpace(line[6:])
-			if strings.HasPrefix(state, "Z") {
-				return false
-			}
-			return true
+			return !strings.HasPrefix(state, "Z")
 		}
 	}
 	return false
