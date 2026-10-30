@@ -155,10 +155,30 @@ func HandleTempHistory() {
 		}
 		os.MkdirAll(tempBaseDir, 0755)
 		cleanupOldTemp("cpu", ".cpu_cleanup")
+		cleanupOldTemp("load", ".load_cleanup")
 		temp := GetParam("temp")
 		if isValidNum(temp) {
 			saveTempPoint("cpu", temp)
 		}
+		// pct = la1*100/ncpu, источник (а) /proc/loadavg — нет окна для (б)
+		loadStr := readLoadavg()
+		pct := 0
+		if f := strings.Fields(loadStr); len(f) > 0 {
+			if la, err := strconv.ParseFloat(f[0], 64); err == nil {
+				ncpu := int(readCPUCount())
+				if ncpu < 1 {
+					ncpu = 1
+				}
+				pct = int(la * 100 / float64(ncpu))
+				if pct > 100 {
+					pct = 100
+				}
+				if pct < 0 {
+					pct = 0
+				}
+			}
+		}
+		saveTempPoint("load", strconv.Itoa(pct))
 		cgiutil.WriteJSON(map[string]string{"status": "ok"})
 	default:
 		history := readTempHistory("cpu.*")
@@ -348,4 +368,44 @@ func isValidNum(s string) bool {
 	}
 	_, err := strconv.Atoi(s)
 	return err == nil
+}
+
+func HandleLoadHistory() {
+	if !cgiutil.IsGET() {
+		cgiutil.NotAllowed()
+		return
+	}
+	if auth.IsCrossSiteOrigin() {
+		cgiutil.WriteJSON(map[string]string{"status": "error", "message": auth.CrossSiteDeny})
+		return
+	}
+	history := readTempHistory("load.*")
+	cgiutil.WriteJSON(map[string]interface{}{"points": parseLoadHistory(history)})
+}
+
+func LoadHistoryPoints() []map[string]interface{} {
+	return parseLoadHistory(readTempHistory("load.*"))
+}
+
+func parseLoadHistory(lines []string) []map[string]interface{} {
+	var result []map[string]interface{}
+	for _, line := range lines {
+		parts := strings.SplitN(line, "|", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		ts, val := parts[0], parts[1]
+		n, err := strconv.Atoi(val)
+		if err != nil {
+			continue
+		}
+		result = append(result, map[string]interface{}{
+			"ts":  ts,
+			"pct": n,
+		})
+	}
+	if result == nil {
+		return []map[string]interface{}{}
+	}
+	return result
 }

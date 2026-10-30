@@ -36,6 +36,8 @@ func main() {
 		monitor.HandleTempHistory()
 	case "wifi_temp_history":
 		monitor.HandleWifiTempHistory()
+	case "load_history":
+		monitor.HandleLoadHistory()
 	case "kill_pid":
 		monitor.HandleKillPID()
 	default:

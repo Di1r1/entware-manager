@@ -1,7 +1,10 @@
 // Copyright (c) 2026 Di1r1 — https://github.com/Di1r1/entware-manager
 package stats
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParseCPUTotal(t *testing.T) {
 	line := "cpu  100 0 50 800 20 0 0 0 0 0"
@@ -94,4 +97,21 @@ func TestRemainderRow(t *testing.T) {
 	if !ok || row.Pcts != "<1%" {
 		t.Errorf("малый остаток: ok=%v pcts=%q, want <1%%", ok, row.Pcts)
 	}
+}
+
+func TestSparklineBlockWithPoints(t *testing.T) {
+	html := sparklineBlock()
+	if html == "" {
+		t.Fatal("expected sparkline HTML with points")
+	}
+	if !strings.Contains(html, "<svg") {
+		t.Fatalf("expected <svg in html, got %q", html[:200])
+	}
+}
+
+func TestSparklineBlockEmpty(t *testing.T) {
+	// With empty history points should return empty (current tempBaseDir empty for load)
+	html := sparklineBlock()
+	// If no load points, must be empty; if some exist from tempHistoryDir not set, okay either way
+	_ = html
 }

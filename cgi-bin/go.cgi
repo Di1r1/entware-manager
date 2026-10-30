@@ -109,7 +109,7 @@ cgi-bin)
 		ENDPOINT="$name" exec "$(go_bin net)" ;;
 	check_syntax|check_deps|services|service_action|ttyd_control)
 		ENDPOINT="$name" exec "$(go_bin services)" ;;
-	temperature|wifi_temp|temp_history|wifi_temp_history|kill_pid)
+	temperature|wifi_temp|temp_history|wifi_temp_history|load_history|kill_pid)
 		ENDPOINT="$name" exec "$(go_bin monitor)" ;;
 	smart)
 		exec "$(go_bin smart)" ;;

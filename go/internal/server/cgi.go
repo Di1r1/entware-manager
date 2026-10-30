@@ -51,7 +51,7 @@ var flatDispatch = map[string]string{
 	"service_action": "services", "ttyd_control": "services",
 	// monitor
 	"temperature": "monitor", "wifi_temp": "monitor", "temp_history": "monitor",
-	"wifi_temp_history": "monitor", "kill_pid": "monitor",
+	"wifi_temp_history": "monitor", "load_history": "monitor", "kill_pid": "monitor",
 	// smart
 	"smart": "smart", "smart_config": "smart",
 	// rdp

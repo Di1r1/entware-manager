@@ -6,6 +6,7 @@
 package stats
 
 import (
+	"entware-manager/internal/monitor"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -275,7 +276,8 @@ func renderCPUCardInner(b *strings.Builder, cpu CPUInfo) {
             <tr><td>Средняя нагрузка:</td><td>%s</td></tr>
         </table>
         %s
-        %s`, cls(cpu), percentStr(cpu), esc(cpu.Load), bar(cpu), top(cpu)))
+        %s
+        %s`, cls(cpu), percentStr(cpu), esc(cpu.Load), sparklineBlock(), bar(cpu), top(cpu)))
 }
 
 func cls(cpu CPUInfo) string {
@@ -310,4 +312,61 @@ func top(cpu CPUInfo) string {
 	}
 	t.WriteString(`</table></div>`)
 	return t.String()
+}
+
+func sparklineBlock() string {
+	pts := monitor.LoadHistoryPoints()
+	if len(pts) == 0 {
+		return ""
+	}
+	// reverse: old-to-new (read is new-to-old)
+	for i, j := 0, len(pts)-1; i < j; i, j = i+1, j-1 {
+		pts[i], pts[j] = pts[j], pts[i]
+	}
+	// sample ~16 points evenly
+	n := len(pts)
+	step := 1
+	if n > 16 {
+		step = n / 16
+		if step < 1 {
+			step = 1
+		}
+	}
+	var samples []map[string]interface{}
+	for i := 0; i < n; i += step {
+		samples = append(samples, pts[i])
+	}
+	if len(samples) == 0 {
+		return ""
+	}
+	// build polyline points (x 0..100, y 100 - pct)
+	var ptsStr string
+	w := 100.0
+	h := 50.0
+	for i, s := range samples {
+		x := w * float64(i) / float64(len(samples)-1)
+		pct := 0
+		if v, ok := s["pct"].(int); ok {
+			pct = v
+		}
+		y := h - (h * float64(pct) / 100.0)
+		ptsStr += fmt.Sprintf("%.1f,%.1f ", x, y)
+	}
+	lastPct := 0
+	if len(samples) > 0 {
+		if v, ok := samples[len(samples)-1]["pct"].(int); ok {
+			lastPct = v
+		}
+	}
+	lastTs := ""
+	if len(samples) > 0 {
+		if v, ok := samples[len(samples)-1]["ts"].(string); ok {
+			lastTs = v
+		}
+	}
+	// compact inline SVG; use CSS variables for color
+	return fmt.Sprintf(`<div class="cpu-sparkline"><svg viewBox="0 0 100 50" preserveAspectRatio="none" style="width:100%%;height:40px;display:block;">
+<polyline points="%s" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="%s 100,100 0,100" fill="var(--accent)" fill-opacity="0.12"/>
+</svg><div class="spark-label">%d%% · %s</div></div>`, ptsStr, ptsStr, lastPct, lastTs)
 }

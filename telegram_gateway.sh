@@ -409,6 +409,24 @@ read_cpu_load() {
     t1=$(awk '/^cpu / {s=0; for(i=2;i<=9;i++) s+=$i; print s}' /proc/stat 2>/dev/null)
     idle1=$(awk '/^cpu / {print $5}' /proc/stat 2>/dev/null)
     [ -z "$t1" ] && return 1
+    awk -v self_pid=$$ '
+    {
+      line=$0
+      first=index(line,"(")
+      last=0
+      for(i=length(line);i>=1;i--) if(substr(line,i,1)==")"){last=i; break}
+      if(first==0 || last<=first) next
+      comm=substr(line,first+1,last-first-1)
+      rest=substr(line,last+1)
+      n=split(rest,a)
+      if(n<13) next
+      ticks=a[12]+a[13]
+      f=FILENAME; sub(/.*\/proc\//,"",f); sub(/\/.*$/,"",f)
+      pid=f
+      if(pid+0==self_pid+0) next
+      print pid, ticks, comm
+    }
+    ' /proc/[0-9]*/stat > /tmp/.tgw_snap_a.$$ 2>/dev/null
     sleep 1
     t2=$(awk '/^cpu / {s=0; for(i=2;i<=9;i++) s+=$i; print s}' /proc/stat 2>/dev/null)
     idle2=$(awk '/^cpu / {print $5}' /proc/stat 2>/dev/null)
@@ -416,6 +434,54 @@ read_cpu_load() {
     local dt=$((t2 - t1)) didle=$((idle2 - idle1))
     [ "$dt" -le 0 ] && return 1
     echo $(( (dt - didle) * 100 / dt ))
+    awk -v self_pid=$$ '
+    {
+      line=$0
+      first=index(line,"(")
+      last=0
+      for(i=length(line);i>=1;i--) if(substr(line,i,1)==")"){last=i; break}
+      if(first==0 || last<=first) next
+      comm=substr(line,first+1,last-first-1)
+      rest=substr(line,last+1)
+      n=split(rest,a)
+      if(n<13) next
+      ticks=a[12]+a[13]
+      f=FILENAME; sub(/.*\/proc\//,"",f); sub(/\/.*$/,"",f)
+      pid=f
+      if(pid+0==self_pid+0) next
+      print pid, ticks, comm
+    }
+    ' /proc/[0-9]*/stat > /tmp/.tgw_snap_b.$$ 2>/dev/null
+    res=""
+    if [ -f /tmp/.tgw_snap_a.$$ ] && [ -f /tmp/.tgw_snap_b.$$ ] && [ "$dt" -gt 0 ]; then
+      top3_lines=$(
+        awk -v dt="$dt" '
+        FNR==NR { ticks_a[$1]=$2; next }
+        {
+          pid=$1; ticks=$2
+          comm=$0
+          sub(/^[^ ]+ [^ ]+ /,"",comm)
+          if(!(pid in ticks_a)) next
+          delta = ticks - ticks_a[pid]
+          if(delta <= 0) next
+          pct=int(delta * 100 / dt)
+          print pid, comm, pct"%"
+        }
+        ' /tmp/.tgw_snap_a.$$ /tmp/.tgw_snap_b.$$ 2>/dev/null | sort -t' ' -k3,3nr | head -3
+      )
+      if [ -n "$top3_lines" ]; then
+        tmp3=/tmp/.tgw_top3_$$
+        printf '%s\n' "$top3_lines" > "$tmp3"
+        while IFS=' ' read -r pid comm pct; do
+          [ -n "$pid" ] || continue
+          [ -n "$res" ] && res="$res / "
+          res="$res$pid $comm $pct"
+        done < "$tmp3"
+        rm -f "$tmp3"
+      fi
+    fi
+    rm -f /tmp/.tgw_snap_a.$$ /tmp/.tgw_snap_b.$$ 2>/dev/null
+    [ -n "$res" ] && echo "$res"
 }
 
 # --- Температура WiFi0/WiFi1 из RCI Keenetic (curl). Пусто при недоступности. ---
@@ -469,14 +535,28 @@ write_state() {
 
 # --- Проверка одного порога с анти-спамом (переход alarm/normal). ---
 check_one_threshold() {
-    local metric="$1" en="$2" val="$3" cur="$4" name="$5" unit="$6"
+    local metric="$1" en="$2" val="$3" cur="$4" name="$5" unit="$6" culprit="$7"
+    local nl
+    nl=$(printf '\n')
     [ "$en" = "true" ] || return 0
     [ -z "$cur" ] && return 0   # недоступная метрика — не менять состояние, молчать
     local state
     state=$(read_state "$metric")
     if [ "$cur" -gt "$val" ] 2>/dev/null; then
         if [ "$state" != "alarm" ]; then
-            send_raw "$(printf '🔴 📊 <b>%s</b>\nПревышен порог: %s%s &gt; %s%s' "$(html_escape_tg "$name")" "$cur" "$unit" "$val" "$unit")"
+            msg="$(printf '🔴 📊 <b>%s</b>\nПревышен порог: %s%s &gt; %s%s' "$(html_escape_tg "$name")" "$cur" "$unit" "$val" "$unit")"
+            if [ "$metric" = "cpu_load" ] && [ -n "$culprit" ]; then
+                culprit_lines=""
+                while IFS=' ' read -r pid comm pct; do
+                    [ -n "$pid" ] || continue
+                    esc_comm=$(html_escape_tg "$(printf '%.15s' "$comm")")
+                    culprit_lines="${culprit_lines}<pre>${pid} ${esc_comm} ${pct}</pre>${nl}"
+                done <<EOF
+$culprit
+EOF
+                msg="${msg}${nl}Виновники (топ-3):${nl}${culprit_lines}"
+            fi
+            send_raw "$msg"
             tg_log "WARN" "[telegram] threshold $metric alarm (${cur}${unit} > ${val}${unit})"
             write_state "$metric" "alarm"
         fi
@@ -496,8 +576,10 @@ check_thresholds() {
     check_one_threshold "cpu_temp" "$T_CPU_TEMP_EN" "$T_CPU_TEMP_VAL" "$cpu_t" "CPU температура" "°C"
     ram=$(read_ram_used)
     check_one_threshold "ram_used" "$T_RAM_EN" "$T_RAM_VAL" "$ram" "Память" "%"
-    cpu_l=$(read_cpu_load)
-    check_one_threshold "cpu_load" "$T_CPU_LOAD_EN" "$T_CPU_LOAD_VAL" "$cpu_l" "Нагрузка CPU" "%"
+    cpu_out=$(read_cpu_load)
+    cpu_l=$(printf '%s\n' "$cpu_out" | head -1)
+    culprit=$(printf '%s\n' "$cpu_out" | tail -n +2)
+    check_one_threshold "cpu_load" "$T_CPU_LOAD_EN" "$T_CPU_LOAD_VAL" "$cpu_l" "Нагрузка CPU" "%" "$culprit"
     wifi0=$(read_wifi_temp "WifiMaster0")
     check_one_threshold "wifi0_temp" "$T_WIFI0_EN" "$T_WIFI0_VAL" "$wifi0" "WiFi0 температура" "°C"
     wifi1=$(read_wifi_temp "WifiMaster1")

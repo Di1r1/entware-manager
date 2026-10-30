@@ -15,6 +15,7 @@ COUNTER_DIR="/tmp/entware/counters"
 IGNORE_COUNTER_DIR="/tmp/entware/counters_ignore"
 PIDFILE="/tmp/entware/pid/watchdog.pid"
 LOG_FILE="/tmp/entware/logs/monitor.log"
+LOAD_HIST_DIR="/tmp/entware/temp_history"
 LOG_INTERVAL=30
 
 read_config() {
@@ -67,7 +68,7 @@ kill_process() {
 daemon_loop() {
     read_config
     CPU_DIR="/tmp/entware/cpu_times"
-    mkdir -p "$COUNTER_DIR" "$IGNORE_COUNTER_DIR" "$CPU_DIR" "$(dirname "$PIDFILE")" "$(dirname "$LOG_FILE")" 2>/dev/null
+    mkdir -p "$COUNTER_DIR" "$IGNORE_COUNTER_DIR" "$CPU_DIR" "$LOAD_HIST_DIR" "$(dirname "$PIDFILE")" "$(dirname "$LOG_FILE")" 2>/dev/null
 
     log_message "INFO" "[monitor] Демон запущен (PID: $$), ENABLED=$ENABLED, INTERVAL=$INTERVAL, CPU_THRESHOLD=$INDIVIDUAL_CPU, TIME_THRESHOLD=$INDIVIDUAL_TIME, IGNORE_PS=$IGNORE_PS, MAX_PROCESSES=$MAX_PROCESSES"
 
@@ -99,6 +100,24 @@ daemon_loop() {
         total_prev=$(cat "$CPU_DIR/total_prev" 2>/dev/null || echo 0)
         echo "$total_now" > "$CPU_DIR/total_prev" 2>/dev/null
         total_dt=$((total_now - total_prev))
+
+        # --- История нагрузки CPU для спарклайна панели ---
+        if [ -f "$CPU_DIR/idle_prev" ]; then
+            idle_prev=$(cat "$CPU_DIR/idle_prev" 2>/dev/null || echo 0)
+            id_dt=$((cpu_id - idle_prev))
+            busy=$((total_dt - id_dt))
+            [ "$busy" -lt 0 ] && busy=0
+            if [ "$total_dt" -gt 0 ]; then
+                pct=$((busy * 100 / total_dt))
+            else
+                pct=0
+            fi
+            [ "$pct" -gt 100 ] && pct=100
+            [ "$pct" -lt 0 ] && pct=0
+            echo "$(date '+%F %T')|${pct}" >> "$LOAD_HIST_DIR/load.$(date +%F)"
+            find "$LOAD_HIST_DIR" -maxdepth 1 -name 'load.*' -mtime +30 -delete 2>/dev/null || true
+        fi
+        echo "$cpu_id" > "$CPU_DIR/idle_prev"
 
         for pid_dir in /proc/[0-9]*/; do
             pid="${pid_dir%/}"; pid="${pid##*/}"
