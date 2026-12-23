@@ -731,6 +731,7 @@ curl -s http://localhost:8087/entware-cgi/rdp_status.cgi | jq .
             если с K или без префикса.
         </li>
         <li><strong>Действия</strong> – кнопки Запустить, Остановить, Перезапустить, а также переключение автозапуска (короткая кнопка «Авто»).</li>
+        <li><strong>⏱ Авто-рестарт при зависании</strong> – кнопка ⏱ открывает правило защиты службы: перезапуск при отсутствии ответа по URL дольше заданного времени и/или при превышении порога памяти (RSS). Рядом с именем службы показывается бейдж активного правила.</li>
         <li><strong>PID</strong> – клик по PID открывает модальное окно «Процессы: &lt;служба&gt;» со списком всех PID процесса и кнопкой «Убить».</li>
     </ul>
     <p>При включении/отключении автозапуска скрипт переименовывается (меняется префикс S/K), что влияет на запуск при загрузке системы (через rc.unslung).</p>
@@ -787,6 +788,31 @@ curl -s http://localhost:8087/entware-cgi/rdp_status.cgi | jq .
         <li>Записывает результат в лог</li>
     </ol>
     
+    <h5>🛡️ Защита служб от зависания (⏱ Авто-рестарт)</h5>
+    <p>Кнопка <strong>⏱</strong> в строке службы задаёт индивидуальное правило авто-рестарта. Правила хранятся в <code>service_limits</code> файла <code>/opt/web_entware/service_config.json</code> (ключ — имя службы, например <code>99syncfor</code>).</p>
+    <table style="width: 100%; border-collapse: collapse; margin: 10px 0;">
+        <tr style="background: var(--command-block-bg);">
+            <td style="padding: 8px; border: 1px solid var(--border-color);"><strong>Авто-рестарт при зависании</strong></td>
+            <td style="padding: 8px; border: 1px solid var(--border-color);">Включает правило для службы. Если выключено — правило удаляется.</td>
+        </tr>
+        <tr>
+            <td style="padding: 8px; border: 1px solid var(--border-color);"><strong>Нет ответа дольше, мин</strong><br><code>unresponsive_minutes</code></td>
+            <td style="padding: 8px; border: 1px solid var(--border-color);">Сколько минут <strong>подряд</strong> служба может не отвечать по URL проверки, прежде чем её перезапустят. Один успешный ответ сбрасывает отсчёт. Первые 30 секунд после старта службы отказы не считаются. Требует указанного URL.</td>
+        </tr>
+        <tr>
+            <td style="padding: 8px; border: 1px solid var(--border-color);"><strong>Память (RSS) выше, МБ</strong><br><code>rss_mb</code></td>
+            <td style="padding: 8px; border: 1px solid var(--border-color);">Порог <strong>без выдержки по времени</strong>: если при очередной проверке RSS службы достиг или превысил значение — перезапуск сразу. С полем «Нет ответа дольше» не связан.</td>
+        </tr>
+        <tr style="background: var(--command-block-bg);">
+            <td style="padding: 8px; border: 1px solid var(--border-color);"><strong>URL проверки отзывчивости</strong><br><code>health_url</code></td>
+            <td style="padding: 8px; border: 1px solid var(--border-color);">Адрес <code>http://</code> или <code>https://</code>, который периодически проверяется через <code>curl</code>; ответ 2xx–399 считается нормой. Обязателен, если задано «Нет ответа дольше». Для <code>syncfor</code> подставляется <code>http://127.0.0.1:7077/api/status</code>.</td>
+        </tr>
+    </table>
+    <p>Значение <code>0</code> отключает соответствующий критерий. Проверка выполняется с интервалом мониторинга служб (по умолчанию 10 с). При срабатывании критерия: штатный <code>stop</code> → ожидание завершения процесса → при необходимости <code>kill -9</code> → пауза 3 с → <code>start</code>. События пишутся в лог: <code>health_fail</code>, <code>health_ok</code>, <code>guard_restart_start</code>, <code>guard_restart_ok</code>, <code>guard_restart_skipped</code>.</p>
+    <div class="note" style="background: var(--command-block-bg); border-left: 4px solid #10b981; padding: 10px; margin: 10px 0; border-radius: 4px;">
+        <strong>📌 Ограничения:</strong> защитных рестартов — не более <strong>3 за скользящий час</strong> на службу (дальше попытки пропускаются до освобождения окна), между защитными рестартами — пауза не менее <strong>60 секунд</strong>. Защита работает только при запущенном мониторинге служб; если <code>curl</code> не установлен, проверка отзывчивости отключена.
+    </div>
+
     <div class="warning" style="background: var(--command-block-bg); border-left: 4px solid #f59e0b; padding: 10px; margin: 10px 0; border-radius: 4px;">
         <strong>⚠️ Важно:</strong> После автоперезапуска действует <strong>cooldown 60 секунд</strong> — повторный автоперезапуск той же службы блокируется. Это нужно чтобы не мешать ручному управлению.
     </div>

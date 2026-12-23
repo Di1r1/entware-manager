@@ -4601,18 +4601,31 @@ const SERVICE_WATCHDOG = {
                 <span>Авто-рестарт при зависании</span>
             </label>
             <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
-                <label style="flex:1; min-width:150px;">Нет ответа дольше, мин
-                    <input type="number" id="svc-limit-unresponsive" min="0" max="1440" step="1" value="${unresMinutes}" placeholder="0 — выкл" style="${onlyDigitStyle}">
-                </label>
-                <label style="flex:1; min-width:150px;">Память (RSS) выше, МБ
-                    <input type="number" id="svc-limit-rss" min="0" max="65536" step="1" value="${rssMb}" placeholder="0 — выкл" style="${onlyDigitStyle}">
-                </label>
+                <div style="flex:1; min-width:150px;">
+                    <label style="display:block;">Нет ответа дольше, мин
+                        <input type="number" id="svc-limit-unresponsive" min="0" max="1440" step="1" value="${unresMinutes}" placeholder="0 — выкл" style="${onlyDigitStyle}">
+                    </label>
+                    <div style="font-size:0.78rem; color:var(--text-secondary); margin-top:4px;">
+                        Сколько минут подряд URL может не отвечать, прежде чем службу перезапустят. Один успешный ответ сбрасывает отсчёт.
+                    </div>
+                </div>
+                <div style="flex:1; min-width:150px;">
+                    <label style="display:block;">Память (RSS) выше, МБ
+                        <input type="number" id="svc-limit-rss" min="0" max="65536" step="1" value="${rssMb}" placeholder="0 — выкл" style="${onlyDigitStyle}">
+                    </label>
+                    <div style="font-size:0.78rem; color:var(--text-secondary); margin-top:4px;">
+                        Порог без выдержки по времени: если RSS службы достиг или превысил значение при очередной проверке — перезапуск сразу.
+                    </div>
+                </div>
             </div>
-            <label style="display:block; margin-bottom:10px;">URL проверки отзывчивости
+            <label style="display:block; margin-bottom:4px;">URL проверки отзывчивости
                 <input type="url" id="svc-limit-health-url" maxlength="512" inputmode="url" autocomplete="off" spellcheck="false" value="${escapeHtml(healthUrl)}" placeholder="http://127.0.0.1:ПОРТ/путь" style="${onlyDigitStyle} box-sizing:border-box;">
             </label>
+            <div style="font-size:0.78rem; color:var(--text-secondary); margin-bottom:10px;">
+                Адрес http/https; ответ 2xx–399 считается нормой. Обязателен, если задано «Нет ответа дольше».
+            </div>
             <div style="font-size:0.82rem; color:var(--text-secondary); margin-bottom:12px;">
-                URL периодически проверяется через curl (http/https); ответ 2xx–399 считается нормой. Если ответа нет дольше указанного времени или RSS выше порога — штатный stop → ожидание завершения → при необходимости kill -9 → пауза 3 с → start. Защитных рестартов — не более 3 в час на службу (дальше попытки ждут освобождения окна). Работает при запущенном мониторинге служб.
+                Проверка идёт с интервалом мониторинга служб (по умолчанию 10 с); первые 30 с после старта службы отказы URL не считаются. Если сработал критерий: штатный stop → ожидание завершения → при необходимости kill -9 → пауза 3 с → start. Защитных рестартов — не более 3 в час на службу, между ними пауза не менее 60 с. Работает при запущенном мониторинге служб.
             </div>
             <div style="display:flex; gap:8px; justify-content:flex-end;">
                 <button id="svc-limit-cancel" class="packages-delete-btn" style="background:var(--btn-muted);">Отмена</button>
