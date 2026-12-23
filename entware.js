@@ -225,6 +225,8 @@ function initPanel() {
     }
     // Кнопка NOC-панели: проверка доступности + переход в новой вкладке.
     checkNocAndRender();
+    // Выдвижная полоса быстрых ссылок у правого края (классическая панель).
+    initLinkRail();
     if (collapseToggle) {
         const collapsedState = localStorage.getItem('sidebar_collapsed');
         if (collapsedState === 'true') {
@@ -514,7 +516,7 @@ async function loadTab(tabName) {    const ver = window.APP_VERSION || 'loading.
         if (tabName === 'stats') {
             initStatsTabs();
             loadNetworkStatus();
-            setTimeout(() => { renderLinksOnStats(); renderBridgeCardsOnStats(); enableTableSorting(); }, 100);
+            setTimeout(() => { renderBridgeCardsOnStats(); enableTableSorting(); }, 100);
             startCpuLive();
         }
         Menu.setActiveTab(tabName);
@@ -2905,26 +2907,235 @@ function renderBridgeDetails(d) {
     return html;
 }
 
-async function renderLinksOnStats() {
-    const statsContent = document.querySelector('.stats-grid');
-    if (!statsContent) return;
-    const links = await loadLinks();
-    if (links.length === 0) return;
-    if (document.querySelector('.links-grid')) return;
+// ===== Быстрые ссылки у правого края (классическая панель) =====
+// Отдельная от NOC реализация: свои классы .cl-bm*, без общих ключей/кода.
+let clBmLinks = [];
+let clBmRawLinks = [];
+const clBmDrag = { active: false, id: null, timer: null, startX: 0, startY: 0, moved: false, suppressClick: false };
+const CL_BM_SPRITE = '/entware-manager/icons.svg?v=9';
 
-    let html = '<h3 style="margin-top: 30px;"><svg class="icon" width="20" height="20"><use href="/entware-manager/icons.svg?v=9#icon-link"/></svg> Полезные ссылки</h3><div class="links-grid">';
-    links.forEach(link => {
-        if (!isSafeLinkUrl(link.url)) return;
-        const iconId = 'icon-' + (link.icon && isSafeLinkIcon(link.icon) ? link.icon : 'link');
-        html += `
-            <a href="${escapeHtml(link.url)}" target="_blank" rel="noopener noreferrer" class="link-card">
-                <span class="link-icon"><svg class="icon" width="32" height="32"><use href="/entware-manager/icons.svg?v=9#${escapeHtml(iconId)}"/></svg></span>
-                <span class="link-name">${escapeHtml(link.name)}</span>
-            </a>
-        `;
+function clBmClearTimer() {
+    if (clBmDrag.timer) {
+        clearTimeout(clBmDrag.timer);
+        clBmDrag.timer = null;
+    }
+}
+
+function clBmMeta(url) {
+    const s = String(url || '');
+    const m = s.match(/:(\d+)(\/|$)/);
+    if (m) return ':' + m[1];
+    const p = s.replace(/^https?:\/\/[^/]+/i, '');
+    if (p && p !== '/') return p.length > 18 ? p.slice(0, 18) + '…' : p;
+    return '';
+}
+
+function clBmSlug(url) {
+    return String(url || '').toLowerCase().replace(/[^a-z0-9а-яё]+/gi, '-').replace(/^-+|-+$/g, '') || 'link';
+}
+
+function renderLinkRail() {
+    const rail = document.getElementById('clBmRail');
+    if (!rail) return;
+    const html = clBmLinks.map(function(b, idx) {
+        const title = b.name + (b.meta ? ' ' + b.meta : '') + ' · долгое нажатие — переставить';
+        return '<a class="cl-bm" href="' + escapeHtml(b.url) + '" target="_blank" rel="noopener noreferrer"' +
+            ' draggable="false" data-id="' + escapeHtml(b.id) + '" data-idx="' + idx + '"' +
+            ' title="' + escapeHtml(title) + '">' +
+            '<span class="cl-bm-ico"><svg width="27" height="27" aria-hidden="true"><use href="' +
+            CL_BM_SPRITE + '#icon-' + escapeHtml(b.icon) + '"/></svg></span>' +
+            '<span class="cl-bm-label">' + escapeHtml(b.name) + '</span>' +
+            (b.meta ? '<span class="cl-bm-meta">' + escapeHtml(b.meta) + '</span>' : '') +
+            '<span class="cl-bm-handle" aria-hidden="true"></span></a>';
+    }).join('');
+    rail.innerHTML = html;
+    rail.hidden = clBmLinks.length === 0;
+    document.body.classList.toggle('cl-rail-on', clBmLinks.length > 0);
+    if (clBmDrag.active && clBmDrag.id) {
+        const nodes = rail.querySelectorAll('.cl-bm');
+        for (let i = 0; i < nodes.length; i++) {
+            if (nodes[i].getAttribute('data-id') === clBmDrag.id) {
+                nodes[i].classList.add('cl-dragging', 'cl-open');
+            }
+        }
+    }
+}
+
+async function loadLinkRail() {
+    const rail = document.getElementById('clBmRail');
+    if (!rail) return;
+    const links = await loadLinks();
+    const items = [];
+    const raw = [];
+    links.forEach(function(link) {
+        if (!link || !isSafeLinkUrl(link.url)) return;
+        const url = String(link.url).trim();
+        const name = String(link.name || url);
+        let icon = link.icon;
+        if (!icon || !isSafeLinkIcon(icon)) icon = 'link';
+        items.push({
+            id: 'cl-' + clBmSlug(url),
+            name: name,
+            url: url,
+            icon: icon,
+            meta: clBmMeta(url)
+        });
+        raw.push({ name: name, url: url, icon: icon });
     });
-    html += '</div>';
-    statsContent.insertAdjacentHTML('afterend', html);
+    clBmLinks = items;
+    clBmRawLinks = raw;
+    renderLinkRail();
+}
+
+function clBmMoveDrag(clientX, clientY) {
+    const rail = document.getElementById('clBmRail');
+    if (!rail) return;
+    const overEl = document.elementFromPoint(clientX, clientY);
+    const over = overEl && overEl.closest ? overEl.closest('.cl-bm') : null;
+    const nodes = rail.querySelectorAll('.cl-bm');
+    for (let i = 0; i < nodes.length; i++) {
+        nodes[i].classList.toggle('cl-drag-over',
+            !!(over && over.getAttribute('data-id') !== clBmDrag.id && nodes[i] === over));
+    }
+    if (!over) return;
+    const fromId = clBmDrag.id;
+    const toId = over.getAttribute('data-id');
+    if (!fromId || fromId === toId) return;
+    let from = -1, to = -1;
+    for (let i = 0; i < clBmLinks.length; i++) {
+        if (clBmLinks[i].id === fromId) from = i;
+        if (clBmLinks[i].id === toId) to = i;
+    }
+    if (from < 0 || to < 0 || from === to) return;
+    const moved = clBmLinks.splice(from, 1)[0];
+    clBmLinks.splice(to, 0, moved);
+    if (clBmRawLinks.length === clBmLinks.length) {
+        const raw = clBmRawLinks.splice(from, 1)[0];
+        clBmRawLinks.splice(to, 0, raw);
+    }
+    clBmDrag.moved = true;
+    renderLinkRail();
+}
+
+function clBmEndDrag() {
+    clBmClearTimer();
+    if (!clBmDrag.active) return;
+    clBmDrag.active = false;
+    const moved = clBmDrag.moved;
+    clBmDrag.moved = false;
+    clBmDrag.id = null;
+    const rail = document.getElementById('clBmRail');
+    if (rail) {
+        const nodes = rail.querySelectorAll('.cl-bm');
+        for (let i = 0; i < nodes.length; i++) {
+            nodes[i].classList.remove('cl-dragging', 'cl-drag-over', 'cl-open');
+        }
+    }
+    if (!moved) return;
+    saveLinks(clBmRawLinks).then(function(ok) {
+        if (ok) {
+            Toast.show('Порядок ссылок сохранён');
+            if (document.getElementById('linksTableBody')) renderSettingsTab();
+        } else {
+            loadLinkRail();
+        }
+    }).catch(function() { loadLinkRail(); });
+}
+
+function initLinkRail() {
+    const rail = document.getElementById('clBmRail');
+    if (!rail || rail._clBmBound) return;
+    rail._clBmBound = true;
+
+    rail.addEventListener('click', function(e) {
+        const a = e.target && e.target.closest ? e.target.closest('.cl-bm') : null;
+        if (!a) return;
+        if (clBmDrag.suppressClick) {
+            clBmDrag.suppressClick = false;
+            e.preventDefault();
+            return;
+        }
+        const id = a.getAttribute('data-id');
+        const b = clBmLinks.find(function(x) { return x.id === id; });
+        const url = b ? b.url : a.getAttribute('href');
+        if (!isSafeLinkUrl(url)) {
+            e.preventDefault();
+            Toast.show('Недопустимый адрес', true);
+        }
+    });
+
+    rail.addEventListener('mousedown', function(e) {
+        if (e.button !== 0) return;
+        const a = e.target && e.target.closest ? e.target.closest('.cl-bm') : null;
+        if (!a) return;
+        clBmDrag.suppressClick = false;
+        clBmDrag.startX = e.clientX;
+        clBmDrag.startY = e.clientY;
+        clBmClearTimer();
+        clBmDrag.timer = setTimeout(function() {
+            clBmDrag.active = true;
+            clBmDrag.moved = false;
+            clBmDrag.id = a.getAttribute('data-id');
+            clBmDrag.suppressClick = true;
+            a.classList.add('cl-dragging', 'cl-open');
+            Toast.show('Перетащите ссылку, чтобы изменить порядок');
+        }, 380);
+    });
+
+    rail.addEventListener('touchstart', function(e) {
+        const a = e.target && e.target.closest ? e.target.closest('.cl-bm') : null;
+        if (!a || !e.touches || !e.touches[0]) return;
+        const p = e.touches[0];
+        clBmDrag.suppressClick = false;
+        clBmDrag.startX = p.clientX;
+        clBmDrag.startY = p.clientY;
+        clBmClearTimer();
+        clBmDrag.timer = setTimeout(function() {
+            clBmDrag.active = true;
+            clBmDrag.moved = false;
+            clBmDrag.id = a.getAttribute('data-id');
+            clBmDrag.suppressClick = true;
+            a.classList.add('cl-dragging', 'cl-open');
+            Toast.show('Перетащите ссылку, чтобы изменить порядок');
+        }, 380);
+    }, { passive: true });
+
+    window.addEventListener('mousemove', function(e) {
+        if (!clBmDrag.timer && !clBmDrag.active) return;
+        if (!clBmDrag.active) {
+            if (Math.abs(e.clientY - clBmDrag.startY) > 8 || Math.abs(e.clientX - clBmDrag.startX) > 8) clBmClearTimer();
+            return;
+        }
+        e.preventDefault();
+        clBmMoveDrag(e.clientX, e.clientY);
+    });
+
+    window.addEventListener('touchmove', function(e) {
+        if (!clBmDrag.timer && !clBmDrag.active) return;
+        if (!e.touches || !e.touches[0]) return;
+        const p = e.touches[0];
+        if (!clBmDrag.active) {
+            if (Math.abs(p.clientY - clBmDrag.startY) > 8 || Math.abs(p.clientX - clBmDrag.startX) > 8) clBmClearTimer();
+            return;
+        }
+        e.preventDefault();
+        clBmMoveDrag(p.clientX, p.clientY);
+    }, { passive: false });
+
+    window.addEventListener('mouseup', function() {
+        clBmClearTimer();
+        if (clBmDrag.active) clBmEndDrag();
+    });
+    window.addEventListener('touchend', function() {
+        clBmClearTimer();
+        if (clBmDrag.active) clBmEndDrag();
+    });
+    window.addEventListener('touchcancel', function() {
+        clBmClearTimer();
+        if (clBmDrag.active) clBmEndDrag();
+    });
+
+    loadLinkRail();
 }
 
 // isSafeLinkUrl — только http/https и относительные пути (/...).
@@ -3138,8 +3349,8 @@ async function renderSettingsTab() {
             Управление веб-терминалами ttyd. <strong>Пароль обязателен</strong> для обоих сервисов — терминал доступен извне через панель, без пароля запуск запрещён.<br>
             Доступ: панель → <code>/terminal/</code> и <code>/htop/</code> (тот же origin, порты 9089/8089 слушают только loopback).
         </p>
-        <h3 style="margin-top: 30px;"><svg class="icon" width="20" height="20"><use href="/entware-manager/icons.svg?v=9#icon-link"/></svg> Управление ссылками на главной (общие для всех устройств)</h3>
-        <p>Здесь можно добавлять, редактировать и удалять ссылки. Изменения сразу видны на всех устройствах.</p>
+        <h3 style="margin-top: 30px;"><svg class="icon" width="20" height="20"><use href="/entware-manager/icons.svg?v=9#icon-link"/></svg> Управление ссылками (общие для всех устройств)</h3>
+        <p>Здесь можно добавлять, редактировать и удалять ссылки выдвижной полосы у правого края. Изменения сразу видны на всех устройствах.</p>
         <div style="margin-bottom: 15px;">
             <button id="addLinkBtn" class="packages-delete-btn" style="background:#4a5568;"><svg class="icon" width="16" height="16"><use href="/entware-manager/icons.svg?v=9#icon-list"/></svg> Добавить ссылку</button>
         </div>
@@ -3954,6 +4165,7 @@ window.saveLink = async function(btn) {
     if (await saveLinks(links)) {
         Toast.show('Ссылка сохранена');
         renderSettingsTab();
+        loadLinkRail();
     }
 };
 
@@ -3967,6 +4179,7 @@ window.deleteLink = async function(btn) {
         if (await saveLinks(links)) {
             Toast.show('Ссылка удалена');
             renderSettingsTab();
+            loadLinkRail();
         }
     } else {
         row.remove();
@@ -3992,7 +4205,7 @@ function saveCurrentLinkOrder() {
         if (name && url) links.push({ name, url, icon });
     });
     return saveLinks(links).then(ok => {
-        if (ok) { Toast.show('Порядок обновлён'); renderSettingsTab(); }
+        if (ok) { Toast.show('Порядок обновлён'); renderSettingsTab(); loadLinkRail(); }
     });
 }
 
@@ -4052,6 +4265,7 @@ async function saveAllLinks() {
     if (await saveLinks(links)) {
         Toast.show('Ссылки сохранены на сервер');
         renderSettingsTab();
+        loadLinkRail();
     }
 }
 
@@ -4060,6 +4274,7 @@ async function resetDefaultLinks() {
         if (await saveLinks(getDefaultLinks())) {
             Toast.show('Ссылки сброшены к настройкам по умолчанию');
             renderSettingsTab();
+            loadLinkRail();
         }
     }
 }

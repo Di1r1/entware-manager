@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#1a202c" media="(prefers-color-scheme: dark)">
     <link rel="icon" href="/entware-manager/favicon.svg?v=2" type="image/svg+xml">
     <link rel="shortcut icon" href="/entware-manager/favicon.svg">
-    <link rel="stylesheet" href="/entware-manager/style.css?v=77">
+    <link rel="stylesheet" href="/entware-manager/style.css?v=79">
     <script src="/entware-manager/theme.js?v=2"></script>
     <script>if (window.Theme) Theme.init();</script>
     <script src="/entware-manager/modal.js?v=5"></script>
@@ -98,6 +98,8 @@
         </main>
     </div>
 
+    <nav class="cl-bm-rail" id="clBmRail" aria-label="Быстрые ссылки" hidden></nav>
+
     <div id="infoModal" class="modal">
         <div class="modal-content">
             <div class="modal-header">
@@ -109,7 +111,7 @@
     </div>
 
     <script src="/entware-manager/menu/menu.js?v=4"></script>
-    <script src="/entware-manager/entware.js?v=247"></script>
+    <script src="/entware-manager/entware.js?v=249"></script>
     <script>
         function updateTemp() {
             fetch('/entware-cgi/temperature.cgi?_=' + Date.now())
