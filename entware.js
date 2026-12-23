@@ -2937,10 +2937,10 @@ function clBmSlug(url) {
 function renderLinkRail() {
     const rail = document.getElementById('clBmRail');
     if (!rail) return;
-    const html = clBmLinks.map(function(b, idx) {
+    const html = clBmLinks.map(function(b) {
         const title = b.name + (b.meta ? ' ' + b.meta : '') + ' · долгое нажатие — переставить';
         return '<a class="cl-bm" href="' + escapeHtml(b.url) + '" target="_blank" rel="noopener noreferrer"' +
-            ' draggable="false" data-id="' + escapeHtml(b.id) + '" data-idx="' + idx + '"' +
+            ' draggable="false" data-id="' + escapeHtml(b.id) + '"' +
             ' title="' + escapeHtml(title) + '">' +
             '<span class="cl-bm-ico"><svg width="27" height="27" aria-hidden="true"><use href="' +
             CL_BM_SPRITE + '#icon-' + escapeHtml(b.icon) + '"/></svg></span>' +
@@ -4426,7 +4426,7 @@ function renderServices(services) {
             }
         }
         html += `  <tr>
-              <td>${escapeHtml(s.name)}<span class="service-limit-badge" data-limit-for="${escapeHtml(s.name)}" title="Авто-рестарт при зависании: нет ответа / RSS" style="margin-left:6px; color:var(--text-secondary); font-size:0.78rem; white-space:nowrap;">${escapeHtml(SERVICE_WATCHDOG.limitText(s.name))}</span></td>
+              <td>${escapeHtml(s.name)}<span data-limit-for="${escapeHtml(s.name)}" title="Авто-рестарт при зависании: нет ответа / RSS" style="margin-left:6px; color:var(--text-secondary); font-size:0.78rem; white-space:nowrap;">${escapeHtml(SERVICE_WATCHDOG.limitText(s.name))}</span></td>
               <td><span class="stat-value-${s.status === 'running' ? 'normal' : 'critical'}">${s.status}</span></td>
               <td>${pidHtml}</td>
               <td style="text-align: center;">

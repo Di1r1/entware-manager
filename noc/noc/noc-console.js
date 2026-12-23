@@ -1820,9 +1820,9 @@
   function renderBookmarks() {
     if (!bmRail) return;
     var html = '';
-    bookmarks.forEach(function (b, idx) {
+    bookmarks.forEach(function (b) {
       html +=
-        '<a class="bm" href="' + esc(b.url || '#') + '" target="_blank" rel="noopener" data-id="' + esc(b.id) + '" data-idx="' + idx + '"' +
+        '<a class="bm" href="' + esc(b.url || '#') + '" target="_blank" rel="noopener" data-id="' + esc(b.id) + '"' +
         ' title="' + esc(b.label + (b.meta ? ' ' + b.meta : '') + ' · долгое нажатие — переставить') + '">' +
         '<span class="bm-ico">' + (b.sprite ? '<svg width="18" height="18" aria-hidden="true"><use href="' + BM_ICONS + '#' + esc(b.sprite) + '"/></svg>' : esc(b.ico || '⧉')) + '</span>' +
         '<span class="bm-label">' + esc(b.label) + '</span>' +
