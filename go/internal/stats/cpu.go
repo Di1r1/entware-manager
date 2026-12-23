@@ -277,7 +277,7 @@ func renderCPUCardInner(b *strings.Builder, cpu CPUInfo) {
         </table>
         %s
         %s
-        %s`, cls(cpu), percentStr(cpu), esc(cpu.Load), sparklineBlock(), bar(cpu), top(cpu)))
+        %s`, cls(cpu), percentStr(cpu), esc(cpu.Load), sparklineBlock(monitor.LoadHistoryPoints()), bar(cpu), top(cpu)))
 }
 
 func cls(cpu CPUInfo) string {
@@ -314,8 +314,7 @@ func top(cpu CPUInfo) string {
 	return t.String()
 }
 
-func sparklineBlock() string {
-	pts := monitor.LoadHistoryPoints()
+func sparklineBlock(pts []map[string]interface{}) string {
 	if len(pts) == 0 {
 		return ""
 	}

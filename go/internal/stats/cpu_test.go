@@ -100,18 +100,30 @@ func TestRemainderRow(t *testing.T) {
 }
 
 func TestSparklineBlockWithPoints(t *testing.T) {
-	html := sparklineBlock()
+	// LoadHistoryPoints отдаёт точки в порядке new→old — фикстура в том же порядке.
+	html := sparklineBlock([]map[string]interface{}{
+		{"ts": "10:05", "pct": 60},
+		{"ts": "10:00", "pct": 25},
+	})
 	if html == "" {
 		t.Fatal("expected sparkline HTML with points")
 	}
 	if !strings.Contains(html, "<svg") {
 		t.Fatalf("expected <svg in html, got %q", html[:200])
 	}
+	if !strings.Contains(html, "<polyline points=") {
+		t.Fatalf("expected polyline with points, got %q", html)
+	}
+	if !strings.Contains(html, "60%") || !strings.Contains(html, "10:05") {
+		t.Fatalf("expected last value and timestamp in label, got %q", html)
+	}
 }
 
 func TestSparklineBlockEmpty(t *testing.T) {
-	// With empty history points should return empty (current tempBaseDir empty for load)
-	html := sparklineBlock()
-	// If no load points, must be empty; if some exist from tempHistoryDir not set, okay either way
-	_ = html
+	if html := sparklineBlock(nil); html != "" {
+		t.Fatalf("expected empty HTML without points, got %q", html)
+	}
+	if html := sparklineBlock([]map[string]interface{}{}); html != "" {
+		t.Fatalf("expected empty HTML for empty slice, got %q", html)
+	}
 }
