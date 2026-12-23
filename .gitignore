@@ -26,6 +26,8 @@ doc/NETWORK_PROMPT.md
 doc/NETDATA_MANUAL.md
 
 # User-specific config files
+.env
+.env.*
 links.json
 auth_config.json
 *_config.json

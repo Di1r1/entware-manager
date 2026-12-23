@@ -4211,7 +4211,7 @@ function renderServices(services) {
             }
         }
         html += `  <tr>
-              <td>${escapeHtml(s.name)}</td>
+              <td>${escapeHtml(s.name)}<span class="service-limit-badge" data-limit-for="${escapeHtml(s.name)}" title="Авто-рестарт при зависании: нет ответа / RSS" style="margin-left:6px; color:var(--text-secondary); font-size:0.78rem; white-space:nowrap;">${escapeHtml(SERVICE_WATCHDOG.limitText(s.name))}</span></td>
               <td><span class="stat-value-${s.status === 'running' ? 'normal' : 'critical'}">${s.status}</span></td>
               <td>${pidHtml}</td>
               <td style="text-align: center;">
@@ -4220,6 +4220,7 @@ function renderServices(services) {
                 </svg>
               </td>
               <td>
+                <button class="packages-delete-btn" style="background:var(--btn-muted);" data-service-limit="${escapeHtml(s.name)}" title="Авто-рестарт при зависании: нет ответа / RSS">⏱</button>
                 <button class="packages-delete-btn" style="background:#4a5568;" data-service-name="${escapeHtml(s.name)}" data-service-action="start" ${s.status === 'running' ? 'disabled' : ''}>Запустить</button>
                 <button class="packages-delete-btn" style="background:#e53e3e;" data-service-name="${escapeHtml(s.name)}" data-service-action="stop" ${s.status !== 'running' ? 'disabled' : ''}>Остановить</button>
                 <button class="packages-delete-btn" style="background:#f59e0b;" data-service-name="${escapeHtml(s.name)}" data-service-action="restart" ${s.status !== 'running' ? 'disabled' : ''}>Перезапустить</button>
@@ -4238,6 +4239,12 @@ function renderServices(services) {
             } else {
                 showProcessList(name);
             }
+        });
+    });
+    servicesContainer.querySelectorAll('[data-service-limit]').forEach(el => {
+        el.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            SERVICE_WATCHDOG.openLimitDialog(el.dataset.serviceLimit);
         });
     });
 }
@@ -4515,6 +4522,181 @@ function loadMonitorTab() {
 
 const SERVICE_WATCHDOG = {
     intervalId: null,
+    limits: {},
+    defaultHealthUrls: {
+        syncfor: 'http://127.0.0.1:7077/api/status'
+    },
+
+    normalizeKey(name) {
+        return String(name || '').replace(/^\d+/, '');
+    },
+
+    ruleFor(name) {
+        if (!this.limits || typeof this.limits !== 'object') return null;
+        const direct = Object.prototype.hasOwnProperty.call(this.limits, name) ? this.limits[name] : null;
+        if (direct && typeof direct === 'object') return direct;
+        const norm = this.normalizeKey(name);
+        const keys = Object.keys(this.limits);
+        for (let i = 0; i < keys.length; i++) {
+            if (this.normalizeKey(keys[i]) === norm) {
+                const rule = this.limits[keys[i]];
+                if (rule && typeof rule === 'object') return rule;
+            }
+        }
+        return null;
+    },
+
+    limitText(name) {
+        const rule = this.ruleFor(name);
+        if (!rule || rule.enabled !== true) return '';
+        const parts = [];
+        const unres = Number(rule.unresponsive_minutes);
+        const rss = Number(rule.rss_mb);
+        const legacy = rule.unresponsive_minutes === undefined ? Number(rule.max_minutes) : 0;
+        if (unres > 0) parts.push(`${unres} мин без ответа`);
+        else if (legacy > 0) parts.push(`${legacy} мин (старый формат)`);
+        if (rss > 0) parts.push(`RAM ${rss} МБ`);
+        return parts.length ? '⏱ ' + parts.join(' / ') : '';
+    },
+
+    updateLimitBadges() {
+        document.querySelectorAll('[data-limit-for]').forEach(el => {
+            el.textContent = this.limitText(el.dataset.limitFor);
+        });
+    },
+
+    async openLimitDialog(serviceName) {
+        let config = {};
+        try {
+            const data = await apiGet('/service_watchdog/status.cgi');
+            config = (data && data.config && typeof data.config === 'object') ? data.config : {};
+        } catch (e) {
+            Toast.show('Ошибка загрузки настроек: ' + e.message, true);
+            return;
+        }
+        const allLimits = (config.service_limits && typeof config.service_limits === 'object' && !Array.isArray(config.service_limits)) ? config.service_limits : {};
+        this.limits = allLimits;
+        this.updateLimitBadges();
+        const rule = this.ruleFor(serviceName) || {};
+        const enabled = rule.enabled === true;
+        const legacyMinutes = (rule.unresponsive_minutes === undefined && Number(rule.max_minutes) > 0) ? Number(rule.max_minutes) : 0;
+        const unresMinutes = Number(rule.unresponsive_minutes) > 0 ? Number(rule.unresponsive_minutes) : legacyMinutes;
+        const rssMb = Number(rule.rss_mb) > 0 ? Number(rule.rss_mb) : 0;
+        const normalizedName = this.normalizeKey(serviceName);
+        let healthUrl = typeof rule.health_url === 'string' ? rule.health_url : '';
+        if (!healthUrl && this.defaultHealthUrls[normalizedName]) {
+            healthUrl = this.defaultHealthUrls[normalizedName];
+        }
+        const onlyDigitStyle = 'width:100%; padding:8px; margin-top:4px; border-radius:6px; border:1px solid var(--input-border); background:var(--input-bg); color:var(--text-primary);';
+        const legacyHtml = legacyMinutes > 0
+            ? `<div style="background:var(--stat-warning-bg); color:var(--stat-warning-text); border-radius:6px; padding:8px; margin-bottom:10px; font-size:0.85rem;">Правило старого формата: «Лимит работы» ${legacyMinutes} мин перенесён в «Нет ответа дольше». Проверьте URL и сохраните правило.</div>`
+            : '';
+        const html = `
+            <div style="font-size:0.9rem; color:var(--text-secondary); margin-bottom:10px;">
+                Служба: <strong style="color:var(--text-primary);">${escapeHtml(serviceName)}</strong>
+            </div>
+            ${legacyHtml}
+            <label style="display:flex; align-items:center; gap:8px; margin-bottom:10px; cursor:pointer;">
+                <input type="checkbox" id="svc-limit-enabled" ${enabled ? 'checked' : ''}>
+                <span>Авто-рестарт при зависании</span>
+            </label>
+            <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+                <label style="flex:1; min-width:150px;">Нет ответа дольше, мин
+                    <input type="number" id="svc-limit-unresponsive" min="0" max="1440" step="1" value="${unresMinutes}" placeholder="0 — выкл" style="${onlyDigitStyle}">
+                </label>
+                <label style="flex:1; min-width:150px;">Память (RSS) выше, МБ
+                    <input type="number" id="svc-limit-rss" min="0" max="65536" step="1" value="${rssMb}" placeholder="0 — выкл" style="${onlyDigitStyle}">
+                </label>
+            </div>
+            <label style="display:block; margin-bottom:10px;">URL проверки отзывчивости
+                <input type="url" id="svc-limit-health-url" maxlength="512" inputmode="url" autocomplete="off" spellcheck="false" value="${escapeHtml(healthUrl)}" placeholder="http://127.0.0.1:ПОРТ/путь" style="${onlyDigitStyle} box-sizing:border-box;">
+            </label>
+            <div style="font-size:0.82rem; color:var(--text-secondary); margin-bottom:12px;">
+                URL периодически проверяется через curl (http/https); ответ 2xx–399 считается нормой. Если ответа нет дольше указанного времени или RSS выше порога — штатный stop → ожидание завершения → при необходимости kill -9 → пауза 3 с → start. Защитных рестартов — не более 3 в час на службу (дальше попытки ждут освобождения окна). Работает при запущенном мониторинге служб.
+            </div>
+            <div style="display:flex; gap:8px; justify-content:flex-end;">
+                <button id="svc-limit-cancel" class="packages-delete-btn" style="background:var(--btn-muted);">Отмена</button>
+                <button id="svc-limit-save" class="packages-delete-btn"><svg class="icon" width="14" height="14"><use href="/entware-manager/icons.svg?v=9#icon-check"/></svg> Сохранить</button>
+            </div>`;
+        Modal.show(html, false, 'Авто-рестарт: ' + serviceName);
+        document.getElementById('svc-limit-cancel')?.addEventListener('click', () => Modal.hide());
+        document.getElementById('svc-limit-save')?.addEventListener('click', async () => {
+            const isEnabled = document.getElementById('svc-limit-enabled')?.checked || false;
+            const unresRaw = String(document.getElementById('svc-limit-unresponsive')?.value || '').trim();
+            const rssRaw = String(document.getElementById('svc-limit-rss')?.value || '').trim();
+            const url = String(document.getElementById('svc-limit-health-url')?.value || '').trim();
+            const checkNumber = (raw, label, max) => {
+                if (raw === '') return { ok: true, value: 0 };
+                if (!/^\d+$/.test(raw)) return { ok: false, message: `${label}: введите целое число` };
+                const value = Number(raw);
+                if (!Number.isSafeInteger(value) || value > max) return { ok: false, message: `${label}: допустимо 0..${max}` };
+                return { ok: true, value };
+            };
+            const unresCheck = checkNumber(unresRaw, 'Нет ответа дольше', 1440);
+            if (!unresCheck.ok) {
+                Toast.show(unresCheck.message, true);
+                return;
+            }
+            const rssCheck = checkNumber(rssRaw, 'Порог памяти', 65536);
+            if (!rssCheck.ok) {
+                Toast.show(rssCheck.message, true);
+                return;
+            }
+            const unres = unresCheck.value;
+            const rss = rssCheck.value;
+            if (isEnabled) {
+                let urlError = '';
+                if (url) {
+                    if (url.length > 512) {
+                        urlError = 'URL слишком длинный (максимум 512 символов)';
+                    } else if (!/^https?:\/\/[^\s"'<>`\\|]+$/i.test(url)) {
+                        urlError = 'URL должен начинаться с http:// или https:// и не содержать пробелов, кавычек и символа |';
+                    } else {
+                        try {
+                            const parsed = new URL(url);
+                            if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+                                urlError = 'URL должен начинаться с http:// или https://';
+                            }
+                        } catch (e) {
+                            urlError = 'Укажите корректный URL (http:// или https://)';
+                        }
+                    }
+                }
+                if (urlError) {
+                    Toast.show(urlError, true);
+                    return;
+                }
+                if (unres > 0 && !url) {
+                    Toast.show('Укажите URL проверки отзывчивости для правила «Нет ответа дольше»', true);
+                    return;
+                }
+                if (unres <= 0 && rss <= 0) {
+                    Toast.show('Укажите «Нет ответа дольше» или порог памяти больше 0', true);
+                    return;
+                }
+            }
+            const nextLimits = Object.assign({}, allLimits);
+            const normName = this.normalizeKey(serviceName);
+            Object.keys(nextLimits).forEach(k => {
+                if (k !== serviceName && this.normalizeKey(k) === normName) delete nextLimits[k];
+            });
+            if (isEnabled) nextLimits[serviceName] = { enabled: true, rss_mb: rss, unresponsive_minutes: unres, health_url: url };
+            else delete nextLimits[serviceName];
+            try {
+                const result = await apiPostJSON('/service_watchdog/config.cgi', { service_limits: nextLimits });
+                if (result.status === 'ok') {
+                    this.limits = nextLimits;
+                    this.updateLimitBadges();
+                    Modal.hide();
+                    Toast.show(result.message || 'Правило сохранено');
+                } else {
+                    Toast.show(result.message || 'Ошибка сохранения', true);
+                }
+            } catch (e) {
+                Toast.show('Ошибка сохранения: ' + e.message, true);
+            }
+        });
+    },
     
     async init() {
         await this.loadStatus();
@@ -4538,6 +4720,8 @@ const SERVICE_WATCHDOG = {
             }
             
             if (data.config) {
+                this.limits = (data.config.service_limits && typeof data.config.service_limits === 'object' && !Array.isArray(data.config.service_limits)) ? data.config.service_limits : {};
+                this.updateLimitBadges();
                 const modeEl = document.getElementById('service-watch-mode');
                 const listEl = document.getElementById('service-watch-list');
                 const listContainer = document.getElementById('service-watch-list-container');
