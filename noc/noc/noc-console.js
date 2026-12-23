@@ -5265,6 +5265,7 @@
     kpiPin();
     Array.prototype.forEach.call(document.querySelectorAll('[data-dndcont]'), function (c) {
       if (c.classList.contains('card-stack')) return;
+      if (cardContNoRow(c)) return;
       /* бесхозные слоты (не сразу за карточкой — напр. перед KPI) — убрать */
       Array.prototype.forEach.call(c.querySelectorAll(':scope > .card-slot'), function (s) {
         var pv = s.previousSibling;
@@ -5320,6 +5321,32 @@
     if (!kids.length) { st.parentElement.removeChild(st); }
     else if (kids.length === 1) { st.parentElement.insertBefore(kids[0], st); st.parentElement.removeChild(st); }
   }
+  /* Контейнер, в котором карточки физически не могут встать в ряд:
+   * flex-column (#view-stats, .stats-main, #view-services) или grid.
+   * В нём inline-block/fixed-ширина игнорируются, карточки складываются
+   * в столбец. Ряды (.dnd-flow) и стопки (.card-stack) сюда не относим. */
+  function cardContNoRow(cont) {
+    if (!cont || !cont.classList) return false;
+    if (cont.classList.contains('dnd-flow') || cont.classList.contains('card-stack')) return false;
+    try {
+      var cs = window.getComputedStyle(cont);
+      var d = cs.display || '';
+      if (d === 'flex' || d === 'inline-flex') {
+        return cs.flexDirection === 'column' || cs.flexDirection === 'column-reverse';
+      }
+      if (d === 'grid' || d === 'inline-grid') return true;
+    } catch (err) {}
+    return false;
+  }
+  /* Перенос в другой контейнер: в no-row контейнер только «свои» карточки
+   * (уже лежащие в нём) — чужие туда не перекладываем. */
+  function cardCanLiveIn(cont, el) {
+    if (!cont || !el) return false;
+    if (!cardContNoRow(cont)) return true;
+    var pel = el.parentElement;
+    if (pel === cont) return true;
+    return !!(pel && pel.classList && pel.classList.contains('card-stack') && pel.parentElement === cont);
+  }
   function cardApplyOrder() {
     /* посреди перетаскивания порядок не трогаем — иначе тик выдернет
      * карточку из-под курсора */
@@ -5348,20 +5375,38 @@
        * сбрасывались на каждом liveBridgeLoad, ~28 с).
        * Сравниваем только прямые .card (стопки — отдельная ветка
        * ниже, их поведение не меняем: при стопках идём старым путём). */
-      var want = [];
+      var want = [], hasStack = false;
       ids.forEach(function (entry) {
-        if (Array.isArray(entry)) return;
+        if (Array.isArray(entry)) { hasStack = true; return; }
         var w = byId[entry];
-        if (w && sameView(w.parentElement, cont)) want.push(w);
+        if (w && sameView(w.parentElement, cont) && cardCanLiveIn(cont, w)) want.push(w);
       });
       var cur = [];
       Array.prototype.forEach.call(cont.children, function (ch) {
         if (ch.classList && ch.classList.contains('card')) cur.push(ch);
       });
-      var inPlace = want.length === cur.length;
-      if (inPlace) {
-        for (var k = 0; k < want.length; k++) {
-          if (want[k] !== cur[k]) { inPlace = false; break; }
+      /* Сохранённые карточки уже стоят в нужном порядке относительно
+       * друг друга? Тогда DOM не трогаем: лишний appendChild отсоединяет
+       * карточку и убивает browsing context у iframe внутри (RDP-форма
+       * и сессия сбрасывались на каждом liveBridgeLoad, ~28 с).
+       * Не перечисленные в сохранении карточки (новые/заблокированные
+       * для no-row контейнера) не мешают. Стопки (массивы) идут старым
+       * путём: их обёртки нужно сверять целиком. */
+      var inPlace = false;
+      if (!hasStack) {
+        inPlace = true;
+        var __ci = 0;
+        for (var __wi = 0; __wi < want.length; __wi++) {
+          while (__ci < cur.length && cur[__ci] !== want[__wi]) __ci++;
+          if (__ci >= cur.length) { inPlace = false; break; }
+          __ci++;
+        }
+      } else {
+        inPlace = want.length === cur.length;
+        if (inPlace) {
+          for (var k = 0; k < want.length; k++) {
+            if (want[k] !== cur[k]) { inPlace = false; break; }
+          }
         }
       }
       if (inPlace) return;
@@ -5374,7 +5419,7 @@
           var added = false;
           entry.forEach(function (id) {
             var el2 = byId[id];
-            if (el2 && sameView(el2.parentElement, cont)) { st.appendChild(el2); added = true; }
+            if (el2 && sameView(el2.parentElement, cont) && cardCanLiveIn(cont, el2)) { st.appendChild(el2); added = true; }
           });
           if (added) cont.appendChild(st);
           return;
@@ -5385,7 +5430,7 @@
          * Чужой view не трогаем: после изменения DOM старые ключи
          * контейнеров могут указывать не туда (карточки сыпались
          * в чужую вкладку, напр. Мониторинг в Терминал). */
-        if (el && sameView(el.parentElement, cont)) cont.appendChild(el);
+        if (el && sameView(el.parentElement, cont) && cardCanLiveIn(cont, el)) cont.appendChild(el);
       });
     });
     kpiPin();
@@ -5585,6 +5630,7 @@
               /* слот — бросок в конец его ряда (плейсхолдер перед слотом) */
               if (ev.clientX < p.r.left || ev.clientX > p.r.right || ev.clientY < p.r.top || ev.clientY > p.r.bottom) continue;
               if (!sameView(p.op, srcCont) || !p.op.dataset.dndcont) continue;
+              if (p.op !== ph.parentElement && cardContNoRow(p.op)) continue;
               p.el.classList.add('slot-over');
               if (!(ph.parentElement === p.op && ph.nextSibling === p.el)) p.op.insertBefore(ph, kpiClamp(p.op, p.el));
               placed = true;
@@ -5598,7 +5644,7 @@
             if (!oc || !pc) break;
             /* чужой контейнер — только в том же view и только помеченный
              * (статические карточки); динамические сетки не трогаем. */
-            if (oc !== pc && (!sameView(oc, pc) || !oc.dataset.dndcont || !pc.dataset.dndcont)) continue;
+            if (oc !== pc && (!sameView(oc, pc) || !oc.dataset.dndcont || !pc.dataset.dndcont || cardContNoRow(oc))) continue;
             /* куда вставить: у верхнего/нижнего края — по вертикали (в ряд
              * выше/ниже), в средней полосе карточки — по горизонтали
              * (слева/справа в том же ряду). Иначе 3 в ряд не собрать:
@@ -5632,7 +5678,7 @@
               var under2 = document.elementFromPoint(ev.clientX, ev.clientY);
               if (under2 && under2.closest && !(el.contains && el.contains(under2))) {
                 var ec = under2.closest('[data-dndcont]');
-                if (ec && sameView(ec, srcCont)) dest = ec;
+                if (ec && sameView(ec, srcCont) && (ec === ph.parentElement || !cardContNoRow(ec))) dest = ec;
               }
             } catch (err2) {}
             if (!dest) {
@@ -5642,6 +5688,7 @@
                 if (!rc || rc.width <= 0 || rc.height <= 0) return;
                 if (ev.clientX < rc.left || ev.clientX > rc.right || ev.clientY < rc.top || ev.clientY > rc.bottom) return;
                 if (!sameView(cc, srcCont)) return;
+                if (cardContNoRow(cc)) return;
                 dest = cc;
               });
             }
