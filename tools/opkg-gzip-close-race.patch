@@ -1,0 +1,41 @@
+diff --git a/libbb/gzip.c b/libbb/gzip.c
+index 622d617..7d26e17 100644
+--- a/libbb/gzip.c
++++ b/libbb/gzip.c
+@@ -59,6 +59,9 @@ static void *gzip_thread(void *ptr)
+ 		do {
+ 			ret = write(zh->wfd, buf, len);
+ 		} while (ret == -1 && errno == EINTR);
++
++		if (ret < 0)
++			break;
+ 	}
+ 
+ 	close(zh->wfd);
+@@ -184,19 +187,21 @@ int gzip_close(struct gzip_handle *zh)
+ 	if (zh->rfd >= 0)
+ 		close(zh->rfd);
+ 
+-	if (zh->wfd >= 0)
+-		close(zh->wfd);
+-
+ 	if (zh->pid > 0) {
+ 		kill(zh->pid, SIGKILL);
+ 		waitpid(zh->pid, &code, 0);
+ 	}
+ 
++	/* Wait for the worker thread to stop using zh->file and zh->wfd
++	 * before closing/freeing them. */
++	if (zh->thread)
++		pthread_join(zh->thread, NULL);
++
+ 	if (zh->file)
+ 		fclose(zh->file);
+ 
+-	if (zh->thread)
+-		pthread_join(zh->thread, NULL);
++	if (zh->wfd >= 0)
++		close(zh->wfd);
+ 
+ 	sigaction(SIGPIPE, &zh->pipe_sa, NULL);
+ 

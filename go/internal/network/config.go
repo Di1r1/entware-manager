@@ -17,6 +17,7 @@ const defaultConfig = `{
     "watch_interfaces": ["eth0"],
     "watch_internet": true,
     "ping_host": "8.8.8.8",
+    "ping_host2": "1.1.1.1",
     "ping_timeout": 5,
     "notify_on": ["interface_down", "no_internet", "ip_changed"]
   }
@@ -27,7 +28,7 @@ const defaultConfig = `{
 // внутрь; вложенное имеет приоритет (демон его и читает).
 var flatWatchdogKeys = []string{
 	"interval", "watch_interfaces", "watch_internet",
-	"ping_host", "ping_timeout", "notify_on",
+	"ping_host", "ping_host2", "ping_timeout", "notify_on",
 }
 
 func HandleConfig() {

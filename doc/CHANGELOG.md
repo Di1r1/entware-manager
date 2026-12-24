@@ -2,6 +2,19 @@
 
 Правила проекта: [`RULES.md`](../RULES.md)
 
+## 1.16.157 (2026-12-25)
+
+### Объединение четырёх малых Go-бинарников в `entware-core`
+
+- `entware-pkg`, `entware-services`, `entware-smart` и `entware-logger` объединены в один multi-call бинарник `entware-core`. Диспетчеризация вынесена в `go/internal/apps` (`RunPkg`, `RunServices`, `RunSmart`, `RunLogger`) с сохранением `ENDPOINT`, Origin-проверки `pkg` и fallback `smart` без `ENDPOINT`; старые `go/cmd/entware-{pkg,services,smart,logger}/main.go` оставлены тонкими обёртками.
+- `go/cmd/entware-core/main.go` выбирает приложение по `filepath.Base(os.Args[0])` (`entware-pkg` и т.п.) либо по подкоманде `entware-core pkg|services|smart|logger`; неизвестный вызов завершается с кодом 2. Blank-импорты `buildinfo` и `localtime` сохранены. Добавлен unit-тест резолвера.
+- `build-deploy.sh` собирает 8 канонических бинарников (`bridge`, `core`, `monitor`, `net`, `rdp`, `server`, `stats`, `telegram`); alias-симлинки в arch-каталог не кладутся, чтобы не конфликтовать с файлами старого ipk.
+- `Install/install.sh`: `verify_stage()` проверяет `entware-core`; flatten удаляет старые legacy-имена из arch-каталога и flat, после переноса идемпотентно создаёт относительные симлинки `entware-{pkg,services,smart,logger} -> entware-core`; финальная проверка ожидает 8 канонических бинарников и 4 алиаса. Работает для tar.gz (staging swap) и ipk (`OPKG_POSTINST=1`, in-place).
+- `backup.sh`: обновлён список проверяемых ключевых файлов (8 канонических + 4 алиаса).
+- Размер четырёх старых бинарников (arm64, UPX): 3 428 384 Б; `entware-core` (arm64, UPX 5.0.0 -9): 943 604 Б. Экономия ~2,48 МБ.
+- Проверки: `make ci`, `test/dispatch_parity.sh` (7/0), `test/migrate_tests.sh` (30/0), `test/uninstall_backup.sh` (21/0), моделирование миграции tar.gz/ipk и smoke symlink `entware-pkg -> entware-core`.
+- Совместимость: пути вызова в `cgi-bin/go.cgi`, `go/internal/server/cgi.go` и проверка процесса `entware-pkg` в `go/internal/packages/update.go` сохранены за счёт alias-симлинков; `argv[0]` при запуске через симлинк сохраняет имя приложения.
+
 ## 1.16.127 (2026-09-26)
 
 ### NOC, вкладка «Обслуживание»: карточка «Вывод» + состав бэкапа

@@ -42,10 +42,13 @@ var pingStatsFile = "/tmp/entware/pid/ping_stats.json"
 // но валидация заставляет быть CTF-safe: буквы/цифры/точка/дефис/двоеточие).
 var pingHostRe = regexp.MustCompile(`^[a-zA-Z0-9.\-:]{1,64}$`)
 
-// readWatchdogPing — чтение маяков и таймаута из .watchdog конфига
-// (fallback: дефолтActionPerformed defaultConfig или пусто).
+// readWatchdogPing — чтение маяков и таймаута из .watchdog конфига.
+// Дефолты совпадают с network_watchdog.sh: 8.8.8.8 + 1.1.1.1, таймаут 5.
+// Вложенный ping_host2 перекрывает дефолт (в т.ч. "" — второй маяк выключен,
+// как в shell `[ -n "$PING_HOST2" ]`); null/не-строка → остаётся дефолт.
+// Legacy-плоский ping_host2 применяется, только если вложенного ключа нет.
 func readWatchdogPing(host1, host2 *string, timeout *int) {
-	*host1, *host2, *timeout = "8.8.8.8", "", 5
+	*host1, *host2, *timeout = "8.8.8.8", "1.1.1.1", 5
 	src := ConfigFile
 	if v := os.Getenv("EWM_NET_CONFIG"); v != "" {
 		src = v // тестовая точка входа (локальные проверки; на роутере не задан)
@@ -58,17 +61,18 @@ func readWatchdogPing(host1, host2 *string, timeout *int) {
 	if json.Unmarshal(data, &cfg) != nil {
 		return
 	}
+	nested2 := false
 	if wd, ok := cfg["watchdog"].(map[string]interface{}); ok {
 		if v, ok := wd["ping_host"].(string); ok && v != "" {
 			*host1 = v
 		}
 		if v, ok := wd["ping_host2"].(string); ok {
 			*host2 = v
+			nested2 = true
 		}
 	}
-	if v, ok := cfg["ping_host2"].(string); ok && *host2 == "" {
-		// legacy-плоский ключ (как в migrateFlatWatchdog)
-		*host2 = v
+	if v, ok := cfg["ping_host2"].(string); ok && !nested2 {
+		*host2 = v // legacy-плоский ключ (как в migrateFlatWatchdog)
 	}
 	if wd, ok := cfg["watchdog"].(map[string]interface{}); ok && wd["ping_timeout"] != nil {
 		if f, ok := wd["ping_timeout"].(float64); ok && f >= 1 && f <= 10 {

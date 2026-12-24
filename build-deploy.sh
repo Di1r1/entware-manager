@@ -78,7 +78,10 @@ for i in "${!ARCH_NAMES[@]}"; do
     # Hardening метаданных (Уровень 1): -trimpath убирает локальные пути
     # сборки, -buildvcs=false — штампы VCS, пустой -buildid — ид сборки.
     # Поведение бинарников не меняется; UPX и проверки — как раньше.
-    for cmd in entware-pkg entware-stats entware-net entware-logger entware-services entware-monitor entware-smart entware-server entware-rdp entware-telegram entware-bridge; do
+    # 8 canonical бинарников; entware-{pkg,services,smart,logger} — alias-симлинки
+    # на entware-core, их создаёт install.sh в flat-каталоге (не здесь, чтобы
+    # не конфликтовать с файлами старого ipk при обновлении).
+    for cmd in entware-bridge entware-core entware-monitor entware-net entware-rdp entware-server entware-stats entware-telegram; do
         echo -n "    $cmd... "
         out="$DEPLOY_DIR/cgi-bin/go/$dir_name/$cmd"
         env GOOS=linux GOARCH="$goarch" CGO_ENABLED=0 $goflags go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o "$out" "./cmd/$cmd/" 2>&1

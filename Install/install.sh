@@ -735,6 +735,11 @@ verify_stage() {
 		[ -x "$b" ] && found=1 && break
 	done
 	[ "$found" = "1" ] || return 1
+	found_core=0
+	for b in "$STAGE_DIR/cgi-bin/go"/*/entware-core; do
+		[ -x "$b" ] && found_core=1 && break
+	done
+	[ "$found_core" = "1" ] || return 1
 	[ -L "$STAGE_DIR/cgi-bin/session.cgi" ] || return 1
 	return 0
 }
@@ -1108,10 +1113,24 @@ if [ -n "$ROUTER_ARCH" ]; then
 			fi
 		done
 		if [ -d "$GO_DIR/$ROUTER_ARCH" ]; then
+			# Старые legacy-имена из прежних версий/ipk не должны переехать
+			# в flat: теперь это alias-симлинки на entware-core.
+			for legacy in entware-pkg entware-services entware-smart entware-logger; do
+				rm -f "$GO_DIR/$ROUTER_ARCH/$legacy" 2>/dev/null
+			done
 			rm -f "$GO_DIR"/entware-*
 			mv "$GO_DIR/$ROUTER_ARCH"/* "$GO_DIR/" 2>/dev/null
 			rmdir "$GO_DIR/$ROUTER_ARCH"
-			ok "Установлены бинарники для $ROUTER_ARCH"
+			if [ -f "$GO_DIR/entware-core" ] && [ -x "$GO_DIR/entware-core" ]; then
+				# Идемпотентно: rm -f старого имени/симлинка + относительный ln -s.
+				for legacy in entware-pkg entware-services entware-smart entware-logger; do
+					rm -f "$GO_DIR/$legacy" 2>/dev/null
+					ln -s entware-core "$GO_DIR/$legacy"
+				done
+				ok "Установлены бинарники для $ROUTER_ARCH (entware-core + 4 alias)"
+			else
+				fail "entware-core не найден или не исполняемый в $GO_DIR"
+			fi
 		else
 			warn "Бинарники для $ROUTER_ARCH не найдены в $GO_DIR"
 		fi
@@ -1385,7 +1404,8 @@ fi
 
 # Проверка Go-бинарников
 echo "  ${BOLD}Go-бинарники:${NC}"
-GO_BINS="entware-bridge entware-logger entware-monitor entware-net entware-pkg entware-rdp entware-server entware-services entware-smart entware-stats entware-telegram"
+GO_BINS="entware-bridge entware-core entware-monitor entware-net entware-rdp entware-server entware-stats entware-telegram"
+GO_ALIASES="entware-pkg entware-services entware-smart entware-logger"
 # Счётчик из самого списка: не отстанет при добавлении нового бинарника
 # (кворум v1.16.4: «Найдено 11 из 10» блокировало блок успеха установки).
 GO_TOTAL=$(echo $GO_BINS | wc -w)
@@ -1404,6 +1424,24 @@ if [ "$GO_OK" -eq "$GO_TOTAL" ]; then
 	ok "  Все $GO_TOTAL бинарников"
 else
 	fail "  Найдено $GO_OK из $GO_TOTAL бинарников"
+fi
+ALIAS_TOTAL=$(echo $GO_ALIASES | wc -w)
+ALIAS_OK=0
+for alias_bin in $GO_ALIASES; do
+	alias_path="$TARGET_DIR/cgi-bin/go/$alias_bin"
+	if [ -L "$alias_path" ] && [ -x "$alias_path" ] && [ "$(readlink "$alias_path")" = "entware-core" ]; then
+		echo "    $alias_bin -> entware-core"
+		ALIAS_OK=$((ALIAS_OK + 1))
+	else
+		CHECK_ERRS="$CHECK_ERRS
+    ✗ $alias_bin — нет симлинка на entware-core"
+		fail "  $alias_bin не симлинк на entware-core"
+	fi
+done
+if [ "$ALIAS_OK" -eq "$ALIAS_TOTAL" ]; then
+	ok "  Все $ALIAS_TOTAL alias-симлинков на entware-core"
+else
+	fail "  Найдено $ALIAS_OK из $ALIAS_TOTAL alias-симлинков"
 fi
 
 # Проверка веб-файлов

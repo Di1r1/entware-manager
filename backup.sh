@@ -88,9 +88,11 @@ cp -a /opt/web_entware "$BACKUP_DIR/web_entware"
 for file in modal.js entware.js monitor.js smart.js style.css index.html icons.svg theme.js \
   lib/common.sh lib/utils.js menu/menu.js menu/menu.json \
   cgi-bin/go.cgi \
-  cgi-bin/go/entware-pkg cgi-bin/go/entware-stats cgi-bin/go/entware-net \
-  cgi-bin/go/entware-logger cgi-bin/go/entware-services \
-  cgi-bin/go/entware-monitor cgi-bin/go/entware-smart \
+  cgi-bin/go/entware-bridge cgi-bin/go/entware-core cgi-bin/go/entware-monitor \
+  cgi-bin/go/entware-net cgi-bin/go/entware-rdp cgi-bin/go/entware-server \
+  cgi-bin/go/entware-stats cgi-bin/go/entware-telegram \
+  cgi-bin/go/entware-pkg cgi-bin/go/entware-services \
+  cgi-bin/go/entware-smart cgi-bin/go/entware-logger \
   monitor_config.json; do
     if [ -f "$BACKUP_DIR/web_entware/$file" ]; then
         echo "✅ $file скопирован."

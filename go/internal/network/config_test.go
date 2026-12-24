@@ -123,7 +123,7 @@ func TestHandleConfig_GET_MigratesFlatToNested(t *testing.T) {
 	ConfigFile = filepath.Join(tmp, "config.json")
 	defer func() { ConfigFile = oldCfg }()
 
-	flat := `{"autostart":true,"interval":60,"ping_host":"1.1.1.1","sidebar":{"x":1}}`
+	flat := `{"autostart":true,"interval":60,"ping_host":"1.1.1.1","ping_host2":"9.9.9.9","sidebar":{"x":1}}`
 	if err := os.WriteFile(ConfigFile, []byte(flat), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,10 @@ func TestHandleConfig_GET_MigratesFlatToNested(t *testing.T) {
 	if wd["ping_host"] != "1.1.1.1" {
 		t.Errorf("want .watchdog.ping_host 1.1.1.1, got %v", wd["ping_host"])
 	}
-	for _, k := range []string{"interval", "ping_host"} {
+	if wd["ping_host2"] != "9.9.9.9" {
+		t.Errorf("want .watchdog.ping_host2 9.9.9.9, got %v", wd["ping_host2"])
+	}
+	for _, k := range []string{"interval", "ping_host", "ping_host2"} {
 		if _, exists := result[k]; exists {
 			t.Errorf("flat key %q not removed", k)
 		}
